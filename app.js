@@ -1,0 +1,2523 @@
+'use strict';
+
+/* ============================ constants ============================ */
+const CATS = {
+  food:    { label: 'Food and Dining', emoji: '🍽️', color: '#FF8A25', soft: '#FFF1E3' },
+  groceries:{ label: 'Groceries', emoji: '🛒', color: '#2FA36B', soft: '#E7F6EE' },
+  shopping:{ label: 'Shopping', emoji: '🛍️', color: '#2F80ED', soft: '#E7F0FE' },
+  bills:   { label: 'Bills and Utilities', emoji: '🧾', color: '#B0304A', soft: '#FBE9ED' },
+  travel:  { label: 'Travelling', emoji: '✈️', color: '#0FA3A3', soft: '#E3F6F6' },
+  entertainment:{ label: 'Entertainment', emoji: '🎬', color: '#7B3FA0', soft: '#F1E8F9' },
+  fuel:    { label: 'Fuel', emoji: '⛽', color: '#B7791F', soft: '#FBF1DE' },
+  health:  { label: 'Health', emoji: '💊', color: '#D64550', soft: '#FDE9EA' },
+  rent:    { label: 'Rent', emoji: '🏠', color: '#8C6A4A', soft: '#F2ECE4' },
+  education:{ label: 'Education', emoji: '📚', color: '#4C6EF5', soft: '#E9EDFD' },
+  other:   { label: 'Other', emoji: '✨', color: '#8E8E97', soft: '#F0F0F3' },
+};
+
+const ICATS = {
+  salary:   { label: 'Salary', emoji: '💼', color: '#2FA36B', soft: '#E7F6EE' },
+  freelance:{ label: 'Freelance', emoji: '💻', color: '#0FA3A3', soft: '#E3F6F6' },
+  interest: { label: 'Interest', emoji: '🏦', color: '#2F80ED', soft: '#E7F0FE' },
+  gift:     { label: 'Gift', emoji: '🎁', color: '#7B3FA0', soft: '#F1E8F9' },
+};
+
+const MODES = {
+  gpay:  { label: 'Google Pay', badge: 'GP', account: 'gpay', color: '#2F80ED', soft: '#E7F0FE' },
+  hdfc:  { label: 'HDFC Bank', badge: 'HD', account: 'hdfc', color: '#B0304A', soft: '#FBE9ED' },
+  icici: { label: 'ICICI Bank', badge: 'IC', account: 'icici', color: '#F97316', soft: '#FFF1E3' },
+  card:  { label: 'HDFC Credit Card', badge: 'CC', account: 'hdfccard', color: '#7B3FA0', soft: '#F1E8F9' },
+  cash:  { label: 'Cash', badge: '₹', account: 'cashacct', color: '#2FA36B', soft: '#E7F6EE' },
+};
+
+/* These snapshots are never mutated, so "Reset to defaults" is always possible. */
+const cloneMap = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, { ...v }]));
+const DEFAULT_CATS = { expense: cloneMap(CATS), income: cloneMap(ICATS) };
+const DEFAULT_MODES = cloneMap(MODES);
+
+const CAT_PALETTE = [
+  { color: '#FF8A25', soft: '#FFF1E3' },
+  { color: '#2FA36B', soft: '#E7F6EE' },
+  { color: '#2F80ED', soft: '#E7F0FE' },
+  { color: '#B0304A', soft: '#FBE9ED' },
+  { color: '#0FA3A3', soft: '#E3F6F6' },
+  { color: '#7B3FA0', soft: '#F1E8F9' },
+  { color: '#B7791F', soft: '#FBF1DE' },
+  { color: '#4C6EF5', soft: '#E9EDFD' },
+  { color: '#8E8E97', soft: '#F0F0F3' },
+];
+
+const QUICK_TAGS = ['zomato', 'swiggy', 'vacation', 'amazon', 'business'];
+const LS_KEY = 'paisa.v1';
+
+/* ============================ utils ============================ */
+const pad = (n) => String(n).padStart(2, '0');
+const dstr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const monthKeyOfDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+const shiftMonth = (key, delta) => {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthKeyOfDate(d);
+};
+const monthLabel = (key) => {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+};
+const daysInMonth = (key) => {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+};
+const todayKey = () => dstr(new Date());
+
+const money = (n) => '₹' + Math.abs(Math.round(n || 0)).toLocaleString('en-IN');
+const money2 = (n) => {
+  const v = Math.abs(n || 0);
+  const hasPaise = Math.abs(v - Math.round(v)) > 0.004;
+  return '₹' + v.toLocaleString('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+};
+const shortMoney = (n) => {
+  const v = Math.abs(n || 0);
+  const trim = (x) => String(+x.toFixed(1));
+  if (v >= 10000000) return trim(v / 10000000) + 'Cr';
+  if (v >= 100000) return trim(v / 100000) + 'L';
+  if (v >= 1000) return trim(v / 1000) + 'K';
+  return String(Math.round(v));
+};
+const dateLabel = (ds) => {
+  if (!ds) return '';
+  const d = new Date(ds + 'T00:00:00');
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+};
+const timeLabel = (t) => {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  const ap = h >= 12 ? 'PM' : 'AM';
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${pad(hh)}:${pad(m)} ${ap}`;
+};
+const greeting = () => {
+  const h = new Date().getHours();
+  if (h < 5) return 'Up late,';
+  if (h < 12) return 'Good morning,';
+  if (h < 17) return 'Good afternoon,';
+  return 'Good evening,';
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ============================ seed ============================ */
+function buildSeed() {
+  const tx = [];
+  let seq = 0;
+  const now = new Date();
+  const Y = now.getFullYear();
+  const M = now.getMonth();
+  const prevM = M === 0 ? 11 : M - 1;
+  const prevY = M === 0 ? Y - 1 : Y;
+
+  const add = (type, amount, category, mode, note, y, m, day, time, tags) => {
+    tx.push({
+      id: 's' + seq++,
+      type, amount, category, mode,
+      note, date: `${y}-${pad(m + 1)}-${pad(day)}`,
+      time: time || '10:00',
+      tags: tags || [],
+    });
+  };
+
+  /* previous month */
+  add('income', 85000, 'salary', 'hdfc', 'Monthly salary', prevY, prevM, 1, '09:00');
+  add('expense', 18000, 'rent', 'hdfc', 'Monthly rent', prevY, prevM, 2, '10:00');
+  add('expense', 2340, 'groceries', 'gpay', 'Big Basket', prevY, prevM, 4, '19:10');
+  add('expense', 640, 'food', 'gpay', 'Zomato dinner', prevY, prevM, 5, '21:30', ['zomato']);
+  add('expense', 2200, 'fuel', 'cash', 'Petrol', prevY, prevM, 8, '08:40');
+  add('expense', 3450, 'shopping', 'card', 'Myntra order', prevY, prevM, 10, '13:20');
+  add('expense', 1980, 'bills', 'icici', 'Electricity bill', prevY, prevM, 12, '11:00');
+  add('expense', 649, 'entertainment', 'card', 'Netflix', prevY, prevM, 14, '07:30');
+  add('expense', 900, 'entertainment', 'gpay', 'Movie tickets', prevY, prevM, 16, '20:00');
+  add('expense', 1875, 'groceries', 'gpay', 'DMart', prevY, prevM, 18, '17:45');
+  add('income', 12000, 'freelance', 'gpay', 'Freelance project', prevY, prevM, 20, '18:00');
+  add('expense', 700, 'health', 'cash', 'Doctor visit', prevY, prevM, 21, '10:30');
+  add('expense', 1499, 'bills', 'icici', 'Broadband', prevY, prevM, 22, '12:00');
+  add('expense', 1450, 'food', 'card', 'Dinner with friends', prevY, prevM, 25, '21:10');
+  add('expense', 3200, 'travel', 'card', 'Weekend trip', prevY, prevM, 27, '06:00');
+  add('expense', 380, 'food', 'gpay', 'Swiggy lunch', prevY, prevM, 29, '13:00', ['swiggy']);
+
+  /* current month — only days up to today */
+  const maxDay = Math.min(now.getDate(), 7);
+  const cur = [
+    [1, 'income', 85000, 'salary', 'hdfc', 'Monthly salary', '09:00'],
+    [2, 'expense', 775, 'groceries', 'gpay', 'Groceries', '18:30'],
+    [3, 'expense', 85.98, 'food', 'gpay', 'Zomato dinner', '21:15'],
+    [4, 'expense', 2400, 'fuel', 'cash', 'Petrol', '08:20'],
+    [5, 'expense', 600, 'groceries', 'gpay', 'Lunch and groceries', '13:00'],
+    [5, 'expense', 186.02, 'travel', 'gpay', 'Auto ride', '19:40'],
+    [6, 'expense', 2900, 'shopping', 'card', 'Amazon order', '16:10'],
+    [6, 'expense', 1499, 'bills', 'icici', 'Broadband', '11:00'],
+    [6, 'expense', 650, 'entertainment', 'gpay', 'Movie tickets', '20:30'],
+    [7, 'expense', 649, 'entertainment', 'card', 'Netflix', '07:30'],
+  ];
+  for (const [day, type, amount, category, mode, note, time] of cur) {
+    if (day > maxDay) continue;
+    add(type, amount, category, mode, note, Y, M, day, time, note.includes('Zomato') ? ['zomato'] : []);
+  }
+  return tx;
+}
+
+function defaultAccounts() {
+  return {
+    hdfc: { id: 'hdfc', name: 'HDFC Bank', kind: 'bank', base: 154591 },
+    icici: { id: 'icici', name: 'ICICI Savings', kind: 'bank', base: 38000 },
+    hdfccard: { id: 'hdfccard', name: 'HDFC Credit Card', kind: 'card', limit: 150000 },
+    gpay: { id: 'gpay', name: 'Google Pay', kind: 'wallet', base: 8064 },
+    cashacct: { id: 'cashacct', name: 'Cash', kind: 'cash', base: 3200 },
+  };
+}
+
+/* A brand-new account starts from zero, with no history. */
+function freshAccounts() {
+  const list = defaultAccounts();
+  for (const a of Object.values(list)) {
+    if (a.kind === 'card') a.limit = 150000;
+    else a.base = 0;
+  }
+  return list;
+}
+
+function defaultBills(prevKey) {
+  const paid = {};
+  const mk = (id, name, amount, day, category, emoji, mode) => ({ id, name, amount, day, category, emoji, mode, paid: { ...paid } });
+  const list = [
+    mk('b1', 'Monthly rent', 18000, 10, 'rent', '🏠', 'hdfc'),
+    mk('b2', 'Broadband', 1499, 13, 'bills', '📡', 'icici'),
+    mk('b3', 'Netflix', 649, 16, 'entertainment', '🎬', 'card'),
+    mk('b4', 'Electricity', 2200, 19, 'bills', '💡', 'icici'),
+    mk('b5', 'Credit card bill', 8500, 22, 'bills', '💳', 'hdfc'),
+    mk('b6', 'Mobile recharge', 719, 26, 'bills', '📱', 'gpay'),
+  ];
+  for (const b of list) b.paid[prevKey] = true;
+  return list;
+}
+
+/* Keep the first-run balances in line with the sample figures: derive the
+   opening balance so the seeded transactions land on the intended totals. */
+function alignSeedBalances() {
+  const targets = { hdfc: 154591, icici: 38000, gpay: 8064, cashacct: 3200 };
+  for (const id of Object.keys(targets)) {
+    const acct = state.accounts[id];
+    if (!acct) continue;
+    const delta = accountBalance(id) - (acct.base || 0);
+    acct.base = Math.max(0, targets[id] - delta);
+  }
+}
+
+/* ============================ modes + editable catalogs ============================ */
+function allModes() {
+  return MODES;
+}
+function modeDef(id) {
+  return MODES[id] || null;
+}
+function accountInitials(name) {
+  return (name || 'AC')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
+function makeAccountMode(acct) {
+  return { label: acct.name, badge: accountInitials(acct.name), account: acct.id, color: '#6f6f78', soft: '#F1F1F4', custom: true };
+}
+
+const isSafeKey = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+const asNum = (v, fallback) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+const asText = (v, max) => String(v == null ? '' : v).slice(0, max);
+const cleanEmoji = (v, fallback) => Array.from(asText(v, 16)).slice(0, 2).join('') || fallback;
+
+function defaultCats() {
+  return { expense: cloneMap(DEFAULT_CATS.expense), income: cloneMap(DEFAULT_CATS.income) };
+}
+function defaultModesMap() {
+  return cloneMap(DEFAULT_MODES);
+}
+
+function normalizeCats(raw) {
+  const out = defaultCats();
+  if (!raw || typeof raw !== 'object') return out;
+
+  for (const type of ['expense', 'income']) {
+    const src = raw[type];
+    if (!src || typeof src !== 'object') continue;
+    const clean = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!isSafeKey(k) || !v || typeof v !== 'object') continue;
+      const fb = DEFAULT_CATS[type][k] || DEFAULT_CATS.expense.other;
+      clean[k] = {
+        label: asText(v.label, 40).trim() || k,
+        emoji: cleanEmoji(v.emoji, fb.emoji),
+        color: HEX6.test(v.color) ? v.color : fb.color,
+        soft: HEX6.test(v.soft) ? v.soft : fb.soft,
+      };
+    }
+    if (Object.keys(clean).length) out[type] = clean;
+  }
+
+  if (!out.expense.other) out.expense.other = { ...DEFAULT_CATS.expense.other };
+  if (!out.income.salary) out.income.salary = { ...DEFAULT_CATS.income.salary };
+  return out;
+}
+
+function modeFromRaw(v) {
+  return {
+    label: asText(v.label, 30).trim() || 'Payment mode',
+    badge: Array.from(asText(v.badge, 8)).slice(0, 3).join('') || '₹',
+    account: isSafeKey(v.account) ? v.account : '',
+    color: HEX6.test(v.color) ? v.color : '#6F6F78',
+    soft: HEX6.test(v.soft) ? v.soft : '#F1F1F4',
+  };
+}
+
+function normalizeModes(raw, legacy) {
+  let out = null;
+  if (raw && typeof raw === 'object') {
+    const tmp = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (!isSafeKey(k) || !v || typeof v !== 'object') continue;
+      tmp[k] = modeFromRaw(v);
+    }
+    if (Object.keys(tmp).length) out = tmp;
+  }
+  if (out) return out;
+
+  out = defaultModesMap();
+  if (legacy && legacy.customModes && typeof legacy.customModes === 'object') {
+    for (const [k, v] of Object.entries(legacy.customModes)) {
+      if (!isSafeKey(k) || !v || typeof v !== 'object') continue;
+      out[k] = modeFromRaw(v);
+    }
+  }
+  if (legacy && Array.isArray(legacy.deletedModes)) {
+    for (const k of legacy.deletedModes) {
+      if (k !== 'cash' && isSafeKey(k)) delete out[k];
+    }
+  }
+  return out;
+}
+
+function normalizeState(p) {
+  const now = new Date();
+  const cats = normalizeCats(p.cats);
+  const modes = normalizeModes(p.modes, p);
+
+  const accounts = {};
+  if (p.accounts && typeof p.accounts === 'object') {
+    for (const [k, a] of Object.entries(p.accounts)) {
+      if (!isSafeKey(k) || !a || typeof a !== 'object') continue;
+      const kind = ['bank', 'card', 'wallet', 'cash'].includes(a.kind) ? a.kind : 'bank';
+      accounts[k] = {
+        id: k,
+        name: asText(a.name, 30).trim() || 'Account',
+        kind,
+        base: Math.max(0, asNum(a.base, 0)),
+      };
+      if (kind === 'card') accounts[k].limit = Math.max(0, asNum(a.limit, 0));
+    }
+  }
+  if (!Object.keys(accounts).length) Object.assign(accounts, freshAccounts());
+
+  const modeKeys = Object.keys(modes);
+  const fallbackMode = modeKeys[0] || '';
+  const transactions = [];
+  const seen = new Set();
+  if (Array.isArray(p.transactions)) {
+    p.transactions.forEach((t) => {
+      if (!t || typeof t !== 'object') return;
+      const type = ['expense', 'income', 'transfer'].includes(t.type) ? t.type : 'expense';
+      const amount = Math.round(asNum(t.amount, 0) * 100) / 100;
+      if (!(amount > 0)) return;
+
+      let id = isSafeKey(t.id) ? t.id : 't' + uid();
+      while (seen.has(id)) id = 't' + uid();
+      seen.add(id);
+
+      const base = {
+        id,
+        type,
+        amount,
+        date: /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : dstr(now),
+        time: /^\d{2}:\d{2}$/.test(t.time) ? t.time : '12:00',
+        note: asText(t.note, 80),
+        tags: Array.isArray(t.tags)
+          ? t.tags.filter((x) => typeof x === 'string').map((x) => asText(x, 16)).slice(0, 10)
+          : [],
+      };
+
+      if (type === 'transfer') {
+        if (!isSafeKey(t.from) || !isSafeKey(t.to) || t.from === t.to) return;
+        if (!accounts[t.from] || !accounts[t.to]) return;
+        transactions.push({ ...base, from: t.from, to: t.to });
+      } else {
+        const cat = isSafeKey(t.category) && cats[type][t.category]
+          ? t.category
+          : (type === 'income' ? Object.keys(cats.income)[0] : 'other');
+        const mode = isSafeKey(t.mode) && modes[t.mode] ? t.mode : fallbackMode;
+        transactions.push({ ...base, category: cat, mode });
+      }
+    });
+  }
+
+  const bills = [];
+  if (Array.isArray(p.bills)) {
+    for (const b of p.bills) {
+      if (!b || typeof b !== 'object') continue;
+      const amount = Math.round(asNum(b.amount, 0));
+      if (!(amount > 0)) continue;
+      const category = isSafeKey(b.category) && cats.expense[b.category] ? b.category : 'other';
+      const paid = {};
+      if (b.paid && typeof b.paid === 'object') {
+        for (const [mk, val] of Object.entries(b.paid)) {
+          if (/^\d{4}-\d{2}$/.test(mk) && val === true) paid[mk] = true;
+        }
+      }
+      bills.push({
+        id: isSafeKey(b.id) ? b.id : 'b' + uid(),
+        name: asText(b.name, 30).trim() || 'Scheduled bill',
+        amount,
+        day: Math.min(31, Math.max(1, Math.round(asNum(b.day, 1)))),
+        category,
+        emoji: cleanEmoji(b.emoji, cats.expense[category].emoji),
+        mode: isSafeKey(b.mode) && modes[b.mode] ? b.mode : fallbackMode,
+        paid,
+      });
+    }
+  }
+
+  return {
+    name: asText(p.name, 20).trim() || 'Friend',
+    transactions,
+    accounts,
+    bills,
+    budget: Math.max(0, Math.round(asNum(p.budget, 40000))),
+    viewMonth: /^\d{4}-\d{2}$/.test(p.viewMonth) ? p.viewMonth : monthKeyOfDate(now),
+    showBalance: p.showBalance !== false,
+    lastReminder: /^\d{4}-\d{2}-\d{2}$/.test(p.lastReminder) ? p.lastReminder : null,
+    onboarded: p.onboarded !== false,
+    cats,
+    modes,
+  };
+}
+
+function replaceMap(target, source) {
+  for (const key of Object.keys(target)) delete target[key];
+  for (const [key, value] of Object.entries(source)) target[key] = { ...value };
+}
+
+function applyCatalogs() {
+  replaceMap(CATS, state.cats.expense);
+  replaceMap(ICATS, state.cats.income);
+  replaceMap(MODES, state.modes);
+}
+
+/* Repairs the effective state after a load, import or reset. */
+function finalizeState() {
+  state.cats = normalizeCats(state.cats);
+  state.modes = normalizeModes(state.modes, null);
+  for (const key of Object.keys(state.modes)) {
+    if (!state.accounts[state.modes[key].account]) delete state.modes[key];
+  }
+  if (!Object.keys(state.modes).length) {
+    const acct = Object.values(state.accounts)[0];
+    if (acct) state.modes['m' + acct.id] = makeAccountMode(acct);
+  }
+  applyCatalogs();
+
+  const curCats = ui.type === 'income' ? ICATS : CATS;
+  if (!curCats[ui.category]) ui.category = Object.keys(curCats)[0] || 'other';
+  if (!MODES[ui.mode]) ui.mode = Object.keys(MODES)[0] || '';
+  if (!state.accounts[ui.from]) ui.from = Object.keys(state.accounts)[0] || '';
+  if (!state.accounts[ui.to]) {
+    ui.to = Object.keys(state.accounts)[1] || Object.keys(state.accounts)[0] || '';
+  }
+}
+
+function getCat(key, type) {
+  const defs = type === 'income' ? ICATS : CATS;
+  const fallback = type === 'income'
+    ? (ICATS.salary || Object.values(ICATS)[0])
+    : (CATS.other || Object.values(CATS)[0]);
+  return defs[key] || fallback || { label: 'Other', emoji: '✨', color: '#8E8E97', soft: '#F0F0F3' };
+}
+
+function addModeForAccount(acct) {
+  if (Object.values(state.modes).some((m) => m.account === acct.id)) return '';
+  let key = 'm' + acct.id;
+  if (state.modes[key]) key = 'm' + uid();
+  state.modes[key] = makeAccountMode(acct);
+  applyCatalogs();
+  return key;
+}
+
+function syncModeForAccount(acct) {
+  let changed = false;
+  for (const [key, mode] of Object.entries(state.modes)) {
+    if (mode.account !== acct.id) continue;
+    state.modes[key] = { ...mode, label: acct.name, badge: accountInitials(acct.name) };
+    changed = true;
+  }
+  if (changed) applyCatalogs();
+}
+
+function modeUsage(key) {
+  return state.transactions.filter((t) => t.mode === key).length
+    + state.bills.filter((b) => b.mode === key).length;
+}
+
+function accountUsage(id) {
+  const tx = state.transactions.filter((t) => {
+    if (t.type === 'transfer') return t.from === id || t.to === id;
+    const m = modeDef(t.mode);
+    return !!m && m.account === id;
+  }).length;
+  const bills = state.bills.filter((b) => {
+    const m = modeDef(b.mode);
+    return !!m && m.account === id;
+  }).length;
+  return tx + bills;
+}
+
+function categoryUsage(type, key) {
+  let n = state.transactions.filter((t) => t.type === type && t.category === key).length;
+  if (type === 'expense') n += state.bills.filter((b) => b.category === key).length;
+  return n;
+}
+
+/* ============================ state ============================ */
+let state = {
+  name: 'Friend',
+  transactions: [],
+  accounts: {},
+  bills: [],
+  budget: 40000,
+  viewMonth: null,
+  showBalance: true,
+  lastReminder: null,
+  onboarded: false,
+  cats: defaultCats(),
+  modes: defaultModesMap(),
+};
+
+const ui = {
+  type: 'expense',
+  category: 'food',
+  mode: 'cash',
+  from: 'hdfc',
+  to: 'gpay',
+  tags: [],
+  statsMode: 'expense',
+  selectedCat: null,
+  showAll: false,
+  search: '',
+  scope: 'all',
+  billStatus: 'upcoming',
+  billQuery: '',
+  addMonth: null,
+  creditView: 'available',
+  tab: 'home',
+};
+
+function blankState(name) {
+  const now = new Date();
+  return {
+    name: name || 'Friend',
+    transactions: [],
+    accounts: freshAccounts(),
+    bills: [],
+    budget: 40000,
+    viewMonth: monthKeyOfDate(now),
+    showBalance: true,
+    lastReminder: null,
+    onboarded: false,
+    cats: defaultCats(),
+    modes: defaultModesMap(),
+  };
+}
+
+function sampleState(name) {
+  const now = new Date();
+  return {
+    name: name || 'Vasudha',
+    transactions: buildSeed(),
+    accounts: defaultAccounts(),
+    bills: defaultBills(shiftMonth(monthKeyOfDate(now), -1)),
+    budget: 40000,
+    viewMonth: monthKeyOfDate(now),
+    showBalance: true,
+    lastReminder: null,
+    onboarded: true,
+    cats: defaultCats(),
+    modes: defaultModesMap(),
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) {
+      state = normalizeState(JSON.parse(raw));
+      finalizeState();
+      return;
+    }
+  } catch (e) { /* unreadable data falls through to a clean start */ }
+  state = blankState('');
+  finalizeState();
+}
+
+function persistLocal() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { /* noop */ }
+}
+
+function saveState() {
+  persistLocal();
+  queueCloudSave();
+}
+
+/* Debounced push to the signed-in account so fast edits become one write. */
+let cloudSaveTimer = null;
+function queueCloudSave() {
+  if (!cloudUser || cloudMode !== 'signed-in' || !window.PaisaCloud) return;
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => {
+    window.PaisaCloud.save(state).catch(() => {
+      if (!cloudWarned) {
+        cloudWarned = true;
+        toast('Saved on this device — trying your account again shortly', '📶');
+        setTimeout(() => { cloudWarned = false; }, 20000);
+      }
+    });
+  }, 900);
+}
+
+function applySetup(kind, name) {
+  const clean = (name || '').trim().slice(0, 20);
+  state = kind === 'sample' ? sampleState(clean) : blankState(clean || 'Friend');
+  state.onboarded = true;
+  finalizeState();
+  if (kind === 'sample') {
+    alignSeedBalances();
+    finalizeState();
+  }
+  saveState();
+  hideWelcome();
+  renderAll();
+  switchTab('home');
+  toast(kind === 'sample' ? 'Sample data loaded' : 'Fresh account ready — add your first entry', kind === 'sample' ? '✨' : '🌱');
+}
+
+function showWelcome() {
+  const el = document.getElementById('welcome');
+  if (!el) return;
+  el.hidden = false;
+  document.body.style.overflow = 'hidden';
+  const nameInput = document.getElementById('wName');
+  if (nameInput) {
+    const fallback = cloudUser && cloudUser.name ? cloudUser.name.trim().split(/\s+/)[0] : '';
+    nameInput.value = state.name && state.name !== 'Friend' ? state.name : fallback;
+  }
+  const cancel = document.getElementById('wCancel');
+  if (cancel) cancel.hidden = !state.onboarded;
+  if (nameInput && window.matchMedia('(min-width: 900px)').matches) {
+    setTimeout(() => nameInput.focus(), 120);
+  }
+  const note = document.getElementById('welcomeNote');
+  if (note) note.textContent = cloudUser && cloudUser.email
+    ? `Signed in as ${cloudUser.email}. You can sign out anytime in Settings.`
+    : 'Your entries stay in this browser.';
+}
+
+function hideWelcome() {
+  const el = document.getElementById('welcome');
+  if (!el) return;
+  el.hidden = true;
+  document.body.style.overflow = '';
+}
+
+function resetApp() {
+  try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
+  location.reload();
+}
+
+/* ============================ aggregates ============================ */
+function inScope(t, scope) {
+  if (!scope || scope === 'all') return true;
+  if (t.type === 'transfer') return t.from === scope || t.to === scope;
+  const m = modeDef(t.mode);
+  return !!m && m.account === scope;
+}
+
+function aggregate(key, mode, scope) {
+  const defs = mode === 'income' ? ICATS : CATS;
+  const map = {};
+  let total = 0;
+  for (const t of state.transactions) {
+    if (t.type !== mode) continue;
+    if (!t.date.startsWith(key)) continue;
+    if (!inScope(t, scope)) continue;
+    if (!defs[t.category]) continue;
+    map[t.category] = (map[t.category] || 0) + t.amount;
+    total += t.amount;
+  }
+  const rows = Object.entries(map)
+    .map(([cat, val]) => {
+      const d = defs[cat];
+      return { cat, label: d.label, emoji: d.emoji, color: d.color, soft: d.soft, total: val };
+    })
+    .sort((a, b) => b.total - a.total);
+  return { total, rows };
+}
+
+function dailySeries(key, mode, scope) {
+  const dim = daysInMonth(key);
+  const arr = new Array(dim).fill(0);
+  for (const t of state.transactions) {
+    if (t.type !== mode || !t.date.startsWith(key)) continue;
+    if (!inScope(t, scope)) continue;
+    const day = Number(t.date.slice(8, 10));
+    if (day >= 1 && day <= dim) arr[day - 1] += t.amount;
+  }
+  return arr;
+}
+
+function accountBalance(id) {
+  const acct = state.accounts[id];
+  if (!acct) return 0;
+  if (acct.kind === 'card') {
+    let used = 0;
+    for (const t of state.transactions) {
+      const m = modeDef(t.mode);
+      if (t.type === 'expense' && m && m.account === id) used += t.amount;
+      if (t.type === 'income' && m && m.account === id) used -= t.amount;
+    }
+    return Math.max(0, (acct.limit || 0) - used);
+  }
+  let bal = acct.base || 0;
+  for (const t of state.transactions) {
+    const m = t.mode ? modeDef(t.mode) : null;
+    const modeAcct = m ? m.account : null;
+    if ((t.type === 'expense' || t.type === 'income') && modeAcct === id) {
+      bal += t.type === 'income' ? t.amount : -t.amount;
+    }
+    if (t.type === 'transfer') {
+      if (t.from === id) bal -= t.amount;
+      if (t.to === id) bal += t.amount;
+    }
+  }
+  return bal;
+}
+
+function availableBalance() {
+  let sum = 0;
+  for (const a of Object.values(state.accounts)) {
+    if (a.kind === 'bank' || a.kind === 'wallet' || a.kind === 'cash') sum += accountBalance(a.id);
+  }
+  return sum;
+}
+
+function availableCredit() {
+  let sum = 0;
+  for (const a of Object.values(state.accounts)) {
+    if (a.kind === 'card') sum += accountBalance(a.id);
+  }
+  return sum;
+}
+
+/* ============================ insights ============================ */
+function getInsights(key, scope) {
+  const agg = aggregate(key, 'expense', scope);
+  const prev = aggregate(shiftMonth(key, -1), 'expense', scope);
+  const out = [];
+  const isCurrent = key === monthKeyOfDate(new Date());
+  const elapsed = isCurrent ? new Date().getDate() : daysInMonth(key);
+  const dim = daysInMonth(key);
+  const total = agg.total;
+
+  const top = agg.rows[0];
+  if (top && total > 0) {
+    const pct = Math.round((top.total / total) * 100);
+    const cut = Math.round(top.total * 0.15);
+    out.push({
+      emoji: '✂️', tone: 't-orange',
+      title: `Trim ${top.label}`,
+      text: `${money2(top.total)} went to ${top.label} — ${pct}% of spending. Cutting 15% frees ${money(cut)}.`,
+    });
+  }
+
+  const pace = state.budget / dim;
+  const avg = total / Math.max(1, elapsed);
+  if (total > 0 && top) {
+    if (avg > pace) {
+      out.push({
+        emoji: '📈', tone: 't-red',
+        title: 'Above your budget pace',
+        text: `You're spending ${money(Math.round(avg))}/day — ${money(Math.round(avg - pace))} above your ${money(Math.round(pace))} pace. ${top.label} is worth watching.`,
+      });
+    } else {
+      out.push({
+        emoji: '🎯', tone: 't-green',
+        title: 'On pace with your budget',
+        text: `${money(Math.round(avg))}/day keeps you under your ${money(Math.round(pace))} budget pace. Keep it going.`,
+      });
+    }
+  }
+
+  const rise = agg.rows
+    .map((r) => ({ r, prevVal: prev.rows.find((p) => p.cat === r.cat) ? prev.rows.find((p) => p.cat === r.cat).total : 0 }))
+    .filter((x) => x.prevVal > 0 && x.r.total > x.prevVal)
+    .sort((a, b) => (b.r.total - b.prevVal) - (a.r.total - a.prevVal))[0];
+  if (rise) {
+    out.push({
+      emoji: '👀', tone: 't-blue',
+      title: `Watch ${rise.r.label}`,
+      text: `${money(rise.r.total - rise.prevVal)} more than last month. A small cap now keeps it in check.`,
+    });
+  }
+
+  return out.slice(0, 3);
+}
+
+/* ============================ charts ============================ */
+function renderDonut(rows, mode) {
+  const svg = document.getElementById('donut');
+  const total = rows.reduce((s, r) => s + r.total, 0);
+  const R = 74;
+  const C = 2 * Math.PI * R;
+  let acc = 0;
+  const segs = rows.map((r) => {
+    const frac = total ? r.total / total : 0;
+    const len = Math.max(0.001, frac * C - 4);
+    const sel = ui.selectedCat === r.cat;
+    const seg = `<circle class="dseg${sel ? ' sel' : ''}" data-cat="${r.cat}" cx="100" cy="100" r="${R}" fill="none" stroke="${r.color}" stroke-width="${sel ? 26 : 22}" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-acc}" transform="rotate(-90 100 100)"/>`;
+    acc += frac * C;
+    return seg;
+  }).join('');
+  svg.innerHTML = `<circle cx="100" cy="100" r="${R}" fill="none" stroke="#F0F0F3" stroke-width="22"/>${segs}`;
+  svg.querySelectorAll('.dseg').forEach((el) => {
+    el.addEventListener('click', () => {
+      ui.selectedCat = el.dataset.cat;
+      renderStats();
+    });
+  });
+  const centerTotal = document.getElementById('donutTotal');
+  centerTotal.textContent = money(total);
+  document.getElementById('donutSub').textContent = mode === 'income' ? 'received' : 'spent';
+
+  const list = document.getElementById('catList');
+  list.innerHTML = rows.length
+    ? rows.map((r) => {
+      const pct = total ? Math.round((r.total / total) * 100) : 0;
+      return `
+      <button class="cat-row${ui.selectedCat === r.cat ? ' sel' : ''}" data-cat="${r.cat}">
+        <span class="tile" style="background:${r.soft}">${esc(r.emoji)}</span>
+        <span class="cat-row-name">${esc(r.label)}</span>
+        <span class="cat-row-pct num">${pct}%</span>
+        <span class="cat-row-amt num">${money2(r.total)}</span>
+      </button>`;
+    }).join('')
+    : '<div class="empty-note">No transactions for this month yet.</div>';
+  list.querySelectorAll('.cat-row').forEach((el) => {
+    el.addEventListener('click', () => {
+      ui.selectedCat = el.dataset.cat;
+      renderStats();
+    });
+  });
+}
+
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const pow = Math.pow(10, Math.floor(Math.log10(v)));
+  const n = v / pow;
+  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return step * pow;
+}
+
+function renderLineChart(el, values, opts) {
+  const W = Math.max(260, el.clientWidth || 320);
+  const H = 170;
+  const padL = 34, padR = 8, padT = 10, padB = 22;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const n = values.length;
+  let cumulative = 0;
+  const cum = values.map((v) => (cumulative += v));
+  const max = niceMax(Math.max(opts.projected || 0, cum[n - 1] || 0) || 1);
+  const x = (i) => padL + (plotW * i) / Math.max(1, n - 1);
+  const y = (v) => padT + plotH - (plotH * v) / max;
+  const lastIdx = opts.lastDataIndex;
+  let solid = '';
+  let dots = '';
+  for (let i = 0; i <= lastIdx; i++) {
+    const px = x(i), py = y(cum[i]);
+    solid += (i === 0 ? 'M' : 'L') + px.toFixed(1) + ' ' + py.toFixed(1);
+    dots += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.6" fill="#fff" stroke="${opts.color}" stroke-width="1.8"/>`;
+  }
+  let dashed = '';
+  let projDot = '';
+  if (opts.projected !== null) {
+    const endX = x(n - 1), endY = y(opts.projected);
+    dashed = `<line x1="${x(lastIdx).toFixed(1)}" y1="${y(cum[lastIdx]).toFixed(1)}" x2="${endX.toFixed(1)}" y2="${endY.toFixed(1)}" stroke="${opts.color}" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.55"/>`;
+    projDot = `<circle cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="3" fill="#fff" stroke="${opts.color}" stroke-width="1.6" stroke-dasharray="2 2"/>`;
+  }
+
+  const grid = [0, 1, 2, 3, 4].map((k) => {
+    const val = (max * k) / 4;
+    const gy = y(val);
+    return `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}" stroke="#F1F1F4" stroke-width="1"/>
+      <text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="#6B6B73" font-family="inherit">${shortMoney(val)}</text>`;
+  }).join('');
+
+  const tickDays = [1, 5, 10, 15, 20, 25, n];
+  const uniq = tickDays.filter((d, i, arr) => d >= 1 && d <= n && arr.indexOf(d) === i);
+  const ticks = uniq.map((d) => {
+    const px = x(d - 1);
+    return `<text x="${px.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#6B6B73" font-family="inherit">${pad(d)}/${opts.monthNo}</text>`;
+  }).join('');
+
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="height:${H}px">
+    ${grid}${ticks}
+    <path d="${solid}" fill="none" stroke="${opts.color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    ${dots}${dashed}${projDot}
+  </svg>`;
+}
+
+function renderBarChart(el, values, opts) {
+  const W = Math.max(260, el.clientWidth || 320);
+  const H = 150;
+  const padL = 30, padR = 8, padT = 8, padB = 22;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const n = values.length;
+  const max = niceMax(Math.max.apply(null, values) || 1);
+  const bw = Math.max(3, plotW / n - 2.4);
+  const bars = values.map((v, i) => {
+    const bh = (plotH * v) / max;
+    const bx = padL + (plotW * i) / n + ((plotW / n) - bw) / 2;
+    const by = padT + plotH - bh;
+    return `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, bh).toFixed(1)}" rx="${Math.min(3, bw / 2).toFixed(1)}" fill="${v > 0 ? opts.color : '#F1F1F4'}"/>`;
+  }).join('');
+
+  const evalDays = opts.elapsed || n;
+  const sum = values.reduce((s, v) => s + v, 0);
+  const avg = sum / Math.max(1, evalDays);
+  const avgY = padT + plotH - (plotH * avg) / max;
+
+  const grid = [0, 1, 2].map((k) => {
+    const val = (max * k) / 2;
+    const gy = yVal(val);
+    return `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}" stroke="#F1F1F4" stroke-width="1"/>
+      <text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="#6B6B73" font-family="inherit">${shortMoney(val)}</text>`;
+  }).join('');
+  function yVal(v) { return padT + plotH - (plotH * v) / max; }
+
+  const ticks = [1, 5, 10, 15, 20, 25, n].filter((d, i, arr) => d >= 1 && d <= n && arr.indexOf(d) === i).map((d) => {
+    const px = padL + (plotW * (d - 1) + plotW / 2) / n;
+    return `<text x="${px.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#6B6B73" font-family="inherit">${pad(d)}/${opts.monthNo}</text>`;
+  }).join('');
+
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="height:${H}px">
+    ${grid}${bars}
+    <line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#A2A2AB" stroke-width="1" stroke-dasharray="3 4"/>
+    <text x="${W - padR}" y="${(avgY - 5).toFixed(1)}" text-anchor="end" font-size="8" font-weight="700" fill="#6F6F78" font-family="inherit">Avg ${money(Math.round(avg))}</text>
+    ${ticks}
+  </svg>`;
+}
+
+/* ============================ render: home ============================ */
+function hasToday() {
+  return state.transactions.some((t) => t.date === todayKey());
+}
+
+function modeBadge(modeKey) {
+  const m = modeDef(modeKey);
+  if (!m) return '';
+  return `<span class="mode-badge" style="background:${m.soft};color:#2a2a31">${esc(m.badge)}</span>`;
+}
+
+function acctEmoji(kind) {
+  return kind === 'bank' ? '🏦' : kind === 'card' ? '💳' : kind === 'wallet' ? '📱' : '💵';
+}
+
+function txRowHTML(t) {
+  const isIncome = t.type === 'income';
+  const isTransfer = t.type === 'transfer';
+  let emoji, title, subHTML, amountHTML;
+
+  if (isTransfer) {
+    const from = state.accounts[t.from];
+    const to = state.accounts[t.to];
+    emoji = '🔁';
+    title = t.note || 'Transfer';
+    subHTML = `${esc(from ? from.name : '')} → ${esc(to ? to.name : '')}`;
+    amountHTML = `<span class="tx-amt num">${money2(t.amount)}</span>`;
+  } else {
+    const def = getCat(t.category, t.type);
+    const m = modeDef(t.mode);
+    emoji = def.emoji;
+    title = t.note || def.label;
+    subHTML = `${modeBadge(t.mode)}${esc(m ? m.label : def.label)}`;
+    amountHTML = `<span class="tx-amt num ${isIncome ? 'in' : ''}">${isIncome ? '+' : '-'}${money2(t.amount)}</span>`;
+  }
+
+  const tileBg = isTransfer ? '#F1F1F4' : getCat(t.category, t.type).soft;
+
+  return `
+    <li class="tx">
+      <button class="tx-open" data-tx="${esc(t.id)}">
+        <span class="tile" style="background:${tileBg}">${esc(emoji)}</span>
+        <span class="tx-mid">
+          <span class="tx-note">${esc(title)}</span>
+          <span class="tx-sub">${subHTML}</span>
+        </span>
+        <span class="tx-right">
+          ${amountHTML}
+          <span class="tx-date">${dateLabel(t.date)}</span>
+        </span>
+      </button>
+    </li>`;
+}
+
+function renderTxList() {
+  const list = document.getElementById('txList');
+  const q = ui.search.trim().toLowerCase();
+  let rows = state.transactions.filter((t) => inScope(t, ui.scope));
+
+  if (q) {
+    rows = rows.filter((t) => {
+      const def = getCat(t.category, t.type);
+      const m = modeDef(t.mode);
+      const hay = `${(t.note || '')} ${def.label} ${m ? m.label : ''} ${t.type} ${(t.tags || []).join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  rows.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const totalRows = rows.length;
+  if (!ui.showAll && !q) rows = rows.slice(0, 7);
+
+  const seeAll = document.getElementById('seeAll');
+  if (seeAll) {
+    seeAll.hidden = Boolean(q) || totalRows <= 7;
+    seeAll.textContent = ui.showAll ? 'Show less' : 'See all';
+  }
+
+  list.innerHTML = rows.length
+    ? rows.map(txRowHTML).join('')
+    : `<li class="tx-empty">${q ? 'No matching transactions.' : 'No entries yet — add your first one.'}</li>`;
+}
+
+function renderMiniBills() {
+  const key = monthKeyOfDate(new Date());
+  const wrap = document.getElementById('billsMini');
+  const upcoming = state.bills
+    .filter((b) => !b.paid[key])
+    .sort((a, b) => a.day - b.day)
+    .slice(0, 3);
+  if (!upcoming.length) {
+    wrap.innerHTML = state.bills.length
+      ? '<div class="empty-note">All bills are paid for this month 🎉</div>'
+      : '<div class="empty-note">No bills scheduled yet — add rent, recharge or a subscription.</div>';
+    return;
+  }
+  wrap.innerHTML = upcoming.map((b) => `
+    <div class="mini-bill">
+      <span class="tile" style="background:${getCat(b.category, 'expense').soft}">${esc(b.emoji)}</span>
+      <div class="tx-mid">
+        <p class="tx-note">${esc(b.name)}</p>
+        <p class="tx-sub">${dateLabel(`${key}-${pad(b.day)}`)} · Monthly</p>
+      </div>
+      <div class="tx-right">
+        <p class="tx-amt num">${money(b.amount)}</p>
+        <p class="tx-date">${b.mode === undefined ? '' : modeDef(b.mode) ? esc(modeDef(b.mode).label) : ''}</p>
+      </div>
+    </div>`).join('');
+}
+
+function renderScopeRow() {
+  const row = document.getElementById('scopeRow');
+  const accts = Object.values(state.accounts);
+  row.innerHTML = `<button class="scope-chip${ui.scope === 'all' ? ' on' : ''}" data-scope="all">All accounts</button>` +
+    accts.map((a) => `<button class="scope-chip${ui.scope === a.id ? ' on' : ''}" data-scope="${esc(a.id)}">${esc(a.name)}</button>`).join('');
+  const syncFade = () => {
+    row.classList.toggle('is-scrollable', row.scrollWidth > row.clientWidth + 2);
+    row.classList.toggle('at-end', row.scrollLeft + row.clientWidth >= row.scrollWidth - 2);
+  };
+  syncFade();
+  row.onpointerdown = syncFade;
+  row.onscroll = syncFade;
+  row.querySelectorAll('[data-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.scope = btn.dataset.scope;
+      renderHome();
+    });
+  });
+}
+
+function renderHome() {
+  document.getElementById('hiSub').textContent = greeting();
+  document.getElementById('hiName').textContent = state.name;
+  document.getElementById('avatar').textContent = (state.name || 'P').trim().charAt(0).toUpperCase();
+  document.getElementById('bellDot').classList.toggle('on', !hasToday());
+  renderScopeRow();
+
+  const key = monthKeyOfDate(new Date());
+  const scopedAcct = ui.scope !== 'all' ? state.accounts[ui.scope] : null;
+  document.getElementById('cfPill').textContent = scopedAcct ? scopedAcct.name : 'This month';
+  const spent = aggregate(key, 'expense', ui.scope).total;
+  const income = aggregate(key, 'income', ui.scope).total;
+  document.getElementById('cfSpent').textContent = money(spent);
+  document.getElementById('cfIncome').textContent = money(income);
+  const net = income - spent;
+  document.getElementById('cfNet').textContent = (net < 0 ? '-' : '+') + money(net);
+
+  const insights = getInsights(key, ui.scope);
+  const hero = insights[0];
+  const card = document.getElementById('homeInsight');
+  if (hero) {
+    card.hidden = false;
+    document.getElementById('homeInsightEmoji').textContent = hero.emoji;
+    document.getElementById('homeInsightEmoji').className = 'tile ' + hero.tone;
+    document.getElementById('homeInsightTitle').textContent = hero.title;
+    document.getElementById('homeInsightText').textContent = hero.text;
+  } else {
+    card.hidden = true;
+  }
+
+  renderTxList();
+  renderMiniBills();
+}
+
+/* ============================ render: stats ============================ */
+function renderStats() {
+  const key = state.viewMonth;
+  document.getElementById('monthLabel').textContent = monthLabel(key);
+
+  document.querySelectorAll('#statsSeg .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === ui.statsMode);
+  });
+
+  const agg = aggregate(key, ui.statsMode);
+  document.getElementById('catTotal').textContent = `${money2(agg.total)} ${ui.statsMode === 'income' ? 'received' : 'spent'}`;
+  if (!agg.rows.some((r) => r.cat === ui.selectedCat)) ui.selectedCat = agg.rows[0] ? agg.rows[0].cat : null;
+  renderDonut(agg.rows, ui.statsMode);
+
+  const now = new Date();
+  const isCurrent = key === monthKeyOfDate(now);
+  const dim = daysInMonth(key);
+  const lastData = isCurrent ? Math.min(now.getDate(), dim) : dim;
+  const values = dailySeries(key, ui.statsMode);
+  const sum = values.reduce((s, v) => s + v, 0);
+  const avg = sum / Math.max(1, lastData);
+  const projected = isCurrent && lastData < dim ? sum + avg * (dim - lastData) : null;
+
+  document.getElementById('trendNote').textContent = isCurrent
+    ? `Day ${lastData} of ${dim}`
+    : `${dim} days`;
+
+  renderLineChart(document.getElementById('lineChart'), values, {
+    lastDataIndex: lastData - 1,
+    projected,
+    color: ui.statsMode === 'income' ? '#16A34A' : '#F97316',
+    monthNo: Number(key.slice(5, 7)),
+  });
+  renderBarChart(document.getElementById('barChart'), values, {
+    color: ui.statsMode === 'income' ? '#16A34A' : '#F97316',
+    monthNo: Number(key.slice(5, 7)),
+    elapsed: lastData,
+  });
+
+  const insights = getInsights(key);
+  const box = document.getElementById('insights');
+  box.innerHTML = insights.length
+    ? insights.map((ins, i) => `
+      <div class="insight-item" style="animation-delay:${i * 60}ms">
+        <span class="tile ${ins.tone}">${ins.emoji}</span>
+        <div>
+          <h3>${esc(ins.title)}</h3>
+          <p>${esc(ins.text)}</p>
+        </div>
+      </div>`).join('')
+    : '<div class="empty-note" style="background:#fff;border-radius:16px;border:1px solid var(--line)">Add a few transactions to unlock insights.</div>';
+}
+
+/* ============================ render: add ============================ */
+function renderAdd() {
+  document.querySelectorAll('#typeSeg .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.type === ui.type);
+  });
+
+  const isTransfer = ui.type === 'transfer';
+  document.getElementById('pickCardMain').hidden = isTransfer;
+  document.getElementById('pickCardTransfer').hidden = !isTransfer;
+  document.getElementById('saveBtn').textContent = isTransfer ? 'Transfer money' : 'Save transaction';
+
+  if (!isTransfer) {
+    const cat = getCat(ui.category, ui.type);
+    const catIcon = document.getElementById('catIcon');
+    catIcon.textContent = cat.emoji;
+    catIcon.style.background = cat.soft;
+    document.getElementById('catVal').textContent = cat.label;
+
+    const mode = modeDef(ui.mode) || Object.values(MODES)[0] || { badge: '₹', soft: '#F1F1F4', color: '#6F6F78', label: 'Cash' };
+    const modeIcon = document.getElementById('modeIcon');
+    modeIcon.textContent = mode.badge;
+    modeIcon.style.background = mode.soft;
+    modeIcon.style.color = mode.color;
+    document.getElementById('modeVal').textContent = mode.label;
+  }
+
+  const fromA = state.accounts[ui.from] || {};
+  const toA = state.accounts[ui.to] || {};
+  document.getElementById('fromIcon').textContent = acctEmoji(fromA.kind);
+  document.getElementById('toIcon').textContent = acctEmoji(toA.kind);
+  document.getElementById('fromVal').textContent = fromA.name || 'Select account';
+  document.getElementById('toVal').textContent = toA.name || 'Select account';
+
+  renderTags();
+}
+
+function renderTags() {
+  const wrap = document.getElementById('tagWrap');
+  const all = Array.from(new Set([...QUICK_TAGS, ...ui.tags]));
+  wrap.innerHTML = all.map((tag) => {
+    const on = ui.tags.includes(tag);
+    return `<button class="tag ${on ? 'on' : ''}" data-tag="${esc(tag)}">${on ? '✓ ' : ''}${esc(tag)}${on ? ' <span style="opacity:.6">×</span>' : ''}</button>`;
+  }).join('');
+  wrap.querySelectorAll('.tag').forEach((el) => {
+    el.addEventListener('click', () => {
+      const tag = el.dataset.tag;
+      if (ui.tags.includes(tag)) ui.tags = ui.tags.filter((t) => t !== tag);
+      else ui.tags.push(tag);
+      renderTags();
+    });
+  });
+}
+
+/* ============================ render: bills ============================ */
+function billDueDate(key, day) {
+  return `${key}-${pad(Math.min(day, daysInMonth(key)))}`;
+}
+
+function renderBills() {
+  const key = monthKeyOfDate(new Date());
+  const completed = ui.billStatus === 'completed';
+  document.querySelectorAll('#billSeg .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.status === ui.billStatus);
+  });
+
+  const today = new Date().getDate();
+  let bills = state.bills.filter((b) => (completed ? !!b.paid[key] : !b.paid[key]));
+  const q = ui.billQuery.trim().toLowerCase();
+  if (q) {
+    bills = bills.filter((b) => {
+      const label = getCat(b.category, 'expense').label;
+      return `${b.name} ${label}`.toLowerCase().includes(q);
+    });
+  }
+  bills.sort((a, b) => a.day - b.day);
+
+  const sum = bills.reduce((s, b) => s + b.amount, 0);
+  document.getElementById('billsSumLabel').textContent = completed ? 'Paid this month' : 'Due this month';
+  document.getElementById('billsSum').textContent = money(sum);
+
+  const listEl = document.getElementById('billsList');
+  listEl.innerHTML = bills.length
+    ? bills.map((b) => {
+      const overdue = !completed && b.day < today;
+      const checkSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>';
+      return `
+      <div class="bill-row">
+        <button class="bill-open" data-bill="${esc(b.id)}">
+          <span class="tile" style="background:${getCat(b.category, 'expense').soft}">${esc(b.emoji)}</span>
+          <span class="bill-mid">
+            <span class="bill-name">${esc(b.name)}</span>
+            <span class="bill-sub">${overdue ? '<b class="flag-red">Overdue</b> · ' : ''}${completed ? 'Paid · ' : ''}Monthly</span>
+          </span>
+          <span class="bill-right">
+            <span class="bill-amt num">${money(b.amount)}</span>
+            <span class="bill-date">${dateLabel(billDueDate(key, b.day))}</span>
+          </span>
+        </button>
+        ${completed
+          ? `<span class="pay-btn done" aria-hidden="true">${checkSvg}</span>`
+          : `<button class="pay-btn" data-pay="${esc(b.id)}" aria-label="Mark paid" title="Mark as paid">${checkSvg}</button>`}
+      </div>`;
+    }).join('')
+    : `<div class="empty-note">${q ? 'No matching bills.' : completed ? 'Nothing paid yet this month.' : 'No upcoming bills 🎉'}</div>`;
+}
+
+function markBillPaid(id) {
+  const bill = state.bills.find((b) => b.id === id);
+  if (!bill) return;
+  const key = monthKeyOfDate(new Date());
+  if (bill.paid[key]) return;
+  bill.paid[key] = true;
+  const due = billDueDate(key, bill.day);
+  const today = todayKey();
+  state.transactions.push({
+    id: uid(),
+    type: 'expense',
+    amount: bill.amount,
+    category: bill.category,
+    mode: bill.mode || 'cash',
+    note: bill.name,
+    date: due > today ? today : due,
+    time: '09:00',
+    tags: ['bill'],
+  });
+  saveState();
+  toast(`Paid ${money(bill.amount)} — ${bill.name}`, bill.emoji || '✅');
+  renderAll();
+}
+
+/* ============================ render: accounts ============================ */
+function maskMoney(n) {
+  return state.showBalance ? money2(n) : '₹ ••••';
+}
+
+function renderAccounts() {
+  document.getElementById('showBal').checked = state.showBalance;
+  document.getElementById('availBal').textContent = maskMoney(availableBalance());
+  document.getElementById('availCredit').textContent = maskMoney(availableCredit());
+
+  const groups = [
+    { kind: 'bank', title: 'Bank Accounts', emoji: '🏦' },
+    { kind: 'card', title: 'Credit Cards', emoji: '💳' },
+    { kind: 'wallet', title: 'Wallets', emoji: '📱' },
+    { kind: 'cash', title: 'Cash', emoji: '💵' },
+  ];
+
+  const wrap = document.getElementById('acctSections');
+  wrap.innerHTML = groups.map((g) => {
+    const accts = Object.values(state.accounts).filter((a) => a.kind === g.kind);
+    if (!accts.length) return '';
+
+    let headExtra = '';
+    if (g.kind === 'card') {
+      headExtra = `<div class="mini-seg">
+        <button class="${ui.creditView === 'available' ? 'active' : ''}" data-credit="available">Available</button>
+        <button class="${ui.creditView === 'outstanding' ? 'active' : ''}" data-credit="outstanding">Outstanding</button>
+      </div>`;
+    }
+
+    const rows = accts.map((a) => {
+      let amt;
+      if (a.kind === 'card') {
+        const avail = accountBalance(a.id);
+        amt = ui.creditView === 'outstanding' ? (a.limit || 0) - avail : avail;
+      } else {
+        amt = accountBalance(a.id);
+      }
+      return `<button class="acct-row" data-acctopen="${esc(a.id)}">
+        <span class="tile" style="background:var(--track)">${acctEmoji(a.kind)}</span>
+        <span class="acct-row-name">${esc(a.name)}</span>
+        <span class="acct-row-amt num">${maskMoney(amt)}</span>
+        <svg class="acct-row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+      </button>`;
+    }).join('');
+
+    return `<section class="acct-section">
+      <div class="acct-sec-head">
+        <span class="acct-sec-title"><span>${g.emoji}</span>${g.title}</span>
+        ${headExtra}
+      </div>
+      <div class="card acct-rows">${rows}</div>
+    </section>`;
+  }).join('');
+
+  wrap.querySelectorAll('[data-credit]').forEach((b) => {
+    b.addEventListener('click', () => {
+      ui.creditView = b.dataset.credit;
+      renderAccounts();
+    });
+  });
+}
+
+/* ============================ sheets ============================ */
+const sheetBackdrop = document.getElementById('sheetBackdrop');
+const sheetTitle = document.getElementById('sheetTitle');
+const sheetBody = document.getElementById('sheetBody');
+
+function openSheet(title, html) {
+  sheetTitle.textContent = title;
+  sheetBody.innerHTML = html;
+  sheetBackdrop.classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeSheet() {
+  sheetBackdrop.classList.remove('open');
+  document.body.style.overflow = '';
+}
+document.getElementById('sheetClose').addEventListener('click', closeSheet);
+sheetBackdrop.addEventListener('click', (e) => { if (e.target === sheetBackdrop) closeSheet(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
+/* ============================ pickers + editors ============================ */
+function catOptions(type, selected) {
+  const defs = type === 'income' ? ICATS : CATS;
+  return Object.entries(defs).map(([k, d]) => `<option value="${esc(k)}"${k === selected ? ' selected' : ''}>${esc(d.emoji)} ${esc(d.label)}</option>`).join('');
+}
+
+function modeOptions(selected) {
+  return Object.entries(MODES).map(([k, m]) => `<option value="${esc(k)}"${k === selected ? ' selected' : ''}>${esc(m.label)}</option>`).join('');
+}
+
+function accountOptions(selected, excludeId) {
+  return Object.entries(state.accounts)
+    .filter(([id]) => id !== excludeId)
+    .map(([id, a]) => `<option value="${esc(id)}"${id === selected ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
+}
+
+function kindLabel(kind) {
+  return kind === 'card' ? 'Credit card' : kind === 'wallet' ? 'Wallet / UPI' : kind === 'cash' ? 'Cash' : 'Bank account';
+}
+
+function openCategoryPicker() {
+  const defs = ui.type === 'income' ? ICATS : CATS;
+  const html = `<div class="sheet-grid">${Object.entries(defs).map(([k, d]) => `
+    <button class="opt ${ui.category === k ? 'sel' : ''}" data-cat="${esc(k)}">
+      <span class="tile" style="background:${d.soft}">${esc(d.emoji)}</span>
+      <span class="opt-name">${esc(d.label)}</span>
+    </button>`).join('')}</div>`;
+  openSheet(ui.type === 'income' ? 'Income category' : 'Category', html);
+  sheetBody.querySelectorAll('[data-cat]').forEach((el) => {
+    el.addEventListener('click', () => {
+      ui.category = el.dataset.cat;
+      closeSheet();
+      renderAdd();
+    });
+  });
+}
+
+function openModePicker() {
+  const html = `<div class="sheet-grid">${Object.entries(MODES).map(([k, m]) => `
+    <button class="opt ${ui.mode === k ? 'sel' : ''}" data-pickmode="${esc(k)}">
+      <span class="tile" style="background:${m.soft};color:#2a2a31;font-size:10.5px;font-weight:800">${esc(m.badge)}</span>
+      <span>
+        <span class="opt-name" style="display:block">${esc(m.label)}</span>
+        <span class="opt-sub">${money(accountBalance(m.account))}</span>
+      </span>
+    </button>`).join('')}</div>`;
+  openSheet('Payment mode', html);
+  sheetBody.querySelectorAll('[data-pickmode]').forEach((el) => {
+    el.addEventListener('click', () => {
+      ui.mode = el.dataset.pickmode;
+      closeSheet();
+      renderAdd();
+    });
+  });
+}
+
+function openAccountPicker(which) {
+  const list = Object.values(state.accounts).filter((a) => a.kind !== 'card');
+  const current = which === 'from' ? ui.from : ui.to;
+  const html = `<div style="display:flex;flex-direction:column;gap:6px">${list.map((a) => `
+    <button class="opt ${current === a.id ? 'sel' : ''}" data-acct="${esc(a.id)}">
+      <span class="tile" style="background:var(--track)">${acctEmoji(a.kind)}</span>
+      <span>
+        <span class="opt-name" style="display:block">${esc(a.name)}</span>
+        <span class="opt-sub">${money(accountBalance(a.id))}</span>
+      </span>
+    </button>`).join('')}</div>`;
+  openSheet(which === 'from' ? 'Transfer from' : 'Transfer to', html);
+  sheetBody.querySelectorAll('[data-acct]').forEach((el) => {
+    el.addEventListener('click', () => {
+      if (which === 'from') ui.from = el.dataset.acct;
+      else ui.to = el.dataset.acct;
+      closeSheet();
+      renderAdd();
+    });
+  });
+}
+
+function armDelete(btn, label, run) {
+  let armed = false;
+  btn.addEventListener('click', () => {
+    if (!armed) {
+      armed = true;
+      btn.classList.add('armed');
+      btn.textContent = 'Tap again to delete';
+      return;
+    }
+    run();
+  });
+  btn.setAttribute('aria-label', label);
+}
+
+/* ---------- accounts ---------- */
+function openAccountForm(id) {
+  const acct = id ? state.accounts[id] : null;
+  if (id && !acct) return;
+  const isCard = acct ? acct.kind === 'card' : false;
+  const html = `<form class="sheet-form" id="acctForm">
+    <label>Account name<input id="acctName" required placeholder="e.g. SBI Savings" maxlength="30" autocomplete="off" value="${acct ? esc(acct.name) : ''}" /></label>
+    <label>Type
+      <select id="acctKind">
+        <option value="bank"${acct && acct.kind === 'bank' ? ' selected' : ''}>Bank account</option>
+        <option value="card"${acct && acct.kind === 'card' ? ' selected' : ''}>Credit card</option>
+        <option value="wallet"${acct && acct.kind === 'wallet' ? ' selected' : ''}>Wallet / UPI</option>
+        <option value="cash"${acct && acct.kind === 'cash' ? ' selected' : ''}>Cash</option>
+      </select>
+    </label>
+    <label id="acctBalLabel"${isCard ? ' hidden' : ''}>Opening balance (₹)<input id="acctBal" type="number" min="0" step="1" value="${acct && acct.kind !== 'card' ? acct.base || 0 : 0}" /></label>
+    <label id="acctLimitLabel"${isCard ? '' : ' hidden'}>Credit limit (₹)<input id="acctLimit" type="number" min="0" step="1" value="${isCard ? acct.limit || 0 : 50000}" /></label>
+    <button class="primary-btn" type="submit">${acct ? 'Save changes' : 'Add account'}</button>
+  </form>
+  ${acct ? '<button class="danger-link" id="acctDelete">Delete account</button>' : ''}`;
+  openSheet(acct ? 'Edit account' : 'Add account', html);
+
+  const kindSel = document.getElementById('acctKind');
+  const balLabel = document.getElementById('acctBalLabel');
+  const limitLabel = document.getElementById('acctLimitLabel');
+  kindSel.addEventListener('change', () => {
+    const card = kindSel.value === 'card';
+    balLabel.hidden = card;
+    limitLabel.hidden = !card;
+  });
+
+  document.getElementById('acctForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = asText(document.getElementById('acctName').value.trim(), 30);
+    if (!name) return;
+    const kind = kindSel.value;
+    if (acct) {
+      acct.name = name;
+      acct.kind = kind;
+      if (kind === 'card') {
+        acct.limit = Math.max(0, Math.round(asNum(document.getElementById('acctLimit').value, 0)));
+        delete acct.base;
+      } else {
+        acct.base = Math.max(0, Math.round(asNum(document.getElementById('acctBal').value, 0)));
+        delete acct.limit;
+      }
+      syncModeForAccount(acct);
+      saveState();
+      renderAll();
+      closeSheet();
+      toast('Account updated', '✅');
+      return;
+    }
+
+    const newId = 'a' + uid();
+    const account = { id: newId, name, kind };
+    if (kind === 'card') account.limit = Math.max(0, Math.round(asNum(document.getElementById('acctLimit').value, 0)));
+    else account.base = Math.max(0, Math.round(asNum(document.getElementById('acctBal').value, 0)));
+    state.accounts[newId] = account;
+    addModeForAccount(account);
+    saveState();
+    renderAll();
+    closeSheet();
+    toast(`Added ${name}`, acctEmoji(kind));
+  });
+
+  const del = document.getElementById('acctDelete');
+  if (del) {
+    armDelete(del, 'Delete account', () => {
+      const usage = accountUsage(id);
+      if (usage) {
+        toast(`Can't delete — ${usage} ${usage === 1 ? 'entry uses' : 'entries use'} this account`, '⚠️');
+        return;
+      }
+      if (Object.keys(state.accounts).length <= 1) {
+        toast('Keep at least one account', '⚠️');
+        return;
+      }
+      for (const key of Object.keys(state.modes)) {
+        if (state.modes[key].account === id) delete state.modes[key];
+      }
+      delete state.accounts[id];
+      if (ui.scope === id) ui.scope = 'all';
+      if (ui.from === id || ui.to === id) {
+        const left = Object.keys(state.accounts);
+        ui.from = left[0] || '';
+        ui.to = left[1] || left[0] || '';
+      }
+      finalizeState();
+      saveState();
+      renderAll();
+      closeSheet();
+      toast(`Deleted ${acct.name}`, '🗑️');
+    });
+  }
+}
+
+/* ---------- bills ---------- */
+function openBillForm(id) {
+  const bill = id ? state.bills.find((b) => b.id === id) : null;
+  if (id && !bill) return;
+  const day = bill ? bill.day : new Date().getDate();
+  const html = `<form class="sheet-form" id="billForm">
+    <label>Bill name<input id="billName" required placeholder="e.g. LIC premium" maxlength="30" autocomplete="off" value="${bill ? esc(bill.name) : ''}" /></label>
+    <label>Amount (₹)<input id="billAmount" type="number" min="1" step="1" required placeholder="500" value="${bill ? bill.amount : ''}" /></label>
+    <label>Due day of month<input id="billDay" type="number" min="1" max="31" value="${day}" required /></label>
+    <label>Category
+      <select id="billCat">${catOptions('expense', bill ? bill.category : 'bills')}</select>
+    </label>
+    <label>Payment mode
+      <select id="billMode">${modeOptions(bill ? bill.mode : ui.mode)}</select>
+    </label>
+    <button class="primary-btn" type="submit">${bill ? 'Save changes' : 'Add bill'}</button>
+  </form>
+  ${bill ? '<button class="danger-link" id="billDelete">Delete bill</button>' : ''}`;
+  openSheet(bill ? 'Edit scheduled bill' : 'Add scheduled bill', html);
+
+  document.getElementById('billForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = asText(document.getElementById('billName').value.trim(), 30);
+    const amount = Math.round(asNum(document.getElementById('billAmount').value, 0));
+    const dayVal = Math.min(31, Math.max(1, Math.round(asNum(document.getElementById('billDay').value, 1))));
+    const category = document.getElementById('billCat').value;
+    const mode = document.getElementById('billMode').value;
+    if (!name || !amount) {
+      toast('Add a name and amount', '⚠️');
+      return;
+    }
+    const emoji = getCat(category, 'expense').emoji;
+    if (bill) {
+      Object.assign(bill, { name, amount, day: dayVal, category, emoji, mode });
+      toast('Bill updated', '✅');
+    } else {
+      state.bills.push({ id: 'b' + uid(), name, amount, day: dayVal, category, emoji, mode, paid: {} });
+      toast(`Added ${name}`, emoji);
+    }
+    saveState();
+    renderAll();
+    closeSheet();
+  });
+
+  const del = document.getElementById('billDelete');
+  if (del) {
+    armDelete(del, 'Delete bill', () => {
+      state.bills = state.bills.filter((b) => b.id !== id);
+      saveState();
+      renderAll();
+      closeSheet();
+      toast('Bill deleted', '🗑️');
+    });
+  }
+}
+
+function openAddBill() {
+  openBillForm(null);
+}
+
+/* ---------- transactions ---------- */
+function openEditTx(id) {
+  const t = state.transactions.find((x) => x.id === id);
+  if (!t) return;
+  const transfer = t.type === 'transfer';
+  const html = `<form class="sheet-form" id="txForm">
+    <label>Amount (₹)<input id="editAmount" type="number" min="0.01" step="0.01" required value="${t.amount}" /></label>
+    <div class="form-row">
+      <label>Date<input id="editDate" type="date" required value="${esc(t.date)}" /></label>
+      <label>Time<input id="editTime" type="time" required value="${esc(t.time)}" /></label>
+    </div>
+    ${transfer ? `
+      <label>From account<select id="editFrom">${accountOptions(t.from)}</select></label>
+      <label>To account<select id="editTo">${accountOptions(t.to, t.from)}</select></label>
+    ` : `
+      <label>Category<select id="editCat">${catOptions(t.type, t.category)}</select></label>
+      <label>Payment mode<select id="editMode">${modeOptions(t.mode)}</select></label>
+    `}
+    <label>Note<input id="editNote" maxlength="80" autocomplete="off" value="${esc(t.note || '')}" /></label>
+    <button class="primary-btn" type="submit">Save changes</button>
+  </form>
+  <button class="danger-link" id="txDelete">Delete entry</button>`;
+  openSheet('Edit transaction', html);
+
+  document.getElementById('txForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const amount = Math.round(asNum(document.getElementById('editAmount').value, 0) * 100) / 100;
+    if (!(amount > 0)) {
+      toast('Enter an amount first', '⚠️');
+      return;
+    }
+    t.amount = amount;
+    t.date = document.getElementById('editDate').value || todayKey();
+    t.time = document.getElementById('editTime').value || '12:00';
+    t.note = asText(document.getElementById('editNote').value.trim(), 80);
+    if (transfer) {
+      const from = document.getElementById('editFrom').value;
+      const to = document.getElementById('editTo').value;
+      if (from === to) {
+        toast('Pick two different accounts', '⚠️');
+        return;
+      }
+      t.from = from;
+      t.to = to;
+    } else {
+      t.category = document.getElementById('editCat').value;
+      t.mode = document.getElementById('editMode').value;
+    }
+    saveState();
+    renderAll();
+    closeSheet();
+    toast('Entry updated', '✅');
+  });
+
+  armDelete(document.getElementById('txDelete'), 'Delete entry', () => {
+    state.transactions = state.transactions.filter((x) => x.id !== id);
+    saveState();
+    renderAll();
+    closeSheet();
+    toast('Entry deleted', '🗑️');
+  });
+}
+
+/* ============================ settings ============================ */
+function settingsRow(key, emoji, title, sub) {
+  return `<button class="set-row" data-set="${key}">
+    <span class="set-ic">${emoji}</span>
+    <span class="set-body"><span class="set-title">${esc(title)}</span><span class="set-sub">${esc(sub)}</span></span>
+    <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+  </button>`;
+}
+
+function openSettings() {
+  const accountCount = Object.keys(state.accounts).length;
+  const catCount = Object.keys(CATS).length + Object.keys(ICATS).length;
+  const modeCount = Object.keys(MODES).length;
+  const billCount = state.bills.filter((b) => !b.paid[monthKeyOfDate(new Date())]).length;
+  const who = cloudUser ? `
+    <div class="acct-who">
+      <span class="acct-avatar">${cloudUser.photo ? `<img src="${esc(cloudUser.photo)}" alt="">` : (cloudUser.name ? cloudUser.name.trim().charAt(0).toUpperCase() : 'G')}</span>
+      <span class="acct-body">
+        <span class="acct-who-name">${esc(cloudUser.name || 'Google account')}</span>
+        <span class="acct-who-mail">${esc(cloudUser.email || '')}</span>
+      </span>
+    </div>
+  ` : '';
+  const signOutRow = cloudUser ? settingsRow('signout', '🚪', 'Sign out', 'Stop using this browser; entries stay in your Google account') : null;
+  const html = `<div class="set-list">
+    ${who}
+    ${settingsRow('profile', '👤', 'Profile & budget', `${state.name} · ${money(state.budget)} / month`)}
+    ${settingsRow('accounts', '🏦', 'Accounts', `${accountCount} ${accountCount === 1 ? 'account' : 'accounts'}`)}
+    ${settingsRow('cats', '🏷️', 'Categories', `${catCount} categories`)}
+    ${settingsRow('modes', '💳', 'Payment modes', `${modeCount} ways to pay`)}
+    ${settingsRow('bills', '📅', 'Scheduled bills', billCount ? `${billCount} coming up` : 'None upcoming')}
+    ${settingsRow('data', '💾', 'Backup & data', 'Export, restore or start over')}
+    ${signOutRow || ''}
+  </div>
+  <p class="sheet-note">Your entries are saved to your account and stay in sync. Use a backup for an offline copy.</p>`;
+  openSheet('Settings', html);
+
+  sheetBody.querySelectorAll('[data-set]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.set;
+      if (key === 'profile') openProfile();
+      if (key === 'accounts') openManageAccounts();
+      if (key === 'cats') openManageCats('expense');
+      if (key === 'modes') openManageModes();
+      if (key === 'bills') { closeSheet(); switchTab('bills'); }
+      if (key === 'data') openDataSheet();
+    });
+  });
+  const signOutBtn = sheetBody.querySelector('[data-set="signout"]');
+  if (signOutBtn) {
+    signOutBtn.addEventListener('click', async () => {
+      if (!window.PaisaCloud) return;
+      signOutBtn.disabled = true;
+      try {
+        await window.PaisaCloud.signOut();
+      } catch (e) { /* sign out must proceed regardless */ }
+      try { localStorage.removeItem(LS_KEY); } catch (e) { /* noop */ }
+      location.reload();
+    });
+  }
+}
+
+function openProfile() {
+  const html = `<form class="sheet-form" id="profileForm">
+    <label>Your name<input id="profileName" maxlength="20" autocomplete="off" value="${esc(state.name === 'Friend' ? '' : state.name)}" placeholder="Your name" /></label>
+    <label>Monthly budget (₹)<input id="profileBudget" type="number" min="0" step="100" value="${state.budget}" /></label>
+    <button class="primary-btn" type="submit">Save changes</button>
+  </form>
+  <button class="ghost-btn" id="startOverBtn" style="margin-top:12px">Start over with fresh or sample data</button>
+  <p class="sheet-note">Your budget is used for the pace insight on the Home screen.</p>`;
+  openSheet('Profile & budget', html);
+
+  document.getElementById('profileForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    state.name = asText(document.getElementById('profileName').value.trim(), 20) || 'Friend';
+    state.budget = Math.max(0, Math.round(asNum(document.getElementById('profileBudget').value, 0)));
+    saveState();
+    renderAll();
+    closeSheet();
+    toast('Profile updated', '✅');
+  });
+  document.getElementById('startOverBtn').addEventListener('click', () => {
+    closeSheet();
+    showWelcome();
+  });
+}
+
+function openManageAccounts() {
+  const rows = Object.values(state.accounts).map((a) => `
+    <button class="manage-row" data-editacct="${esc(a.id)}">
+      <span class="tile" style="background:var(--track)">${acctEmoji(a.kind)}</span>
+      <span class="manage-body">
+        <span class="manage-name">${esc(a.name)}</span>
+        <span class="manage-sub">${esc(kindLabel(a.kind))} · ${maskMoney(accountBalance(a.id))}</span>
+      </span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>`).join('');
+  const html = `<div class="manage-list">${rows}</div>
+    <button class="primary-btn" id="manageAddAcct">+ Add account</button>
+    <p class="sheet-note">Tap an account to rename it, change its opening balance or delete it. An account with entries cannot be deleted.</p>`;
+  openSheet('Accounts', html);
+
+  sheetBody.querySelectorAll('[data-editacct]').forEach((btn) => {
+    btn.addEventListener('click', () => openAccountForm(btn.dataset.editacct));
+  });
+  document.getElementById('manageAddAcct').addEventListener('click', () => openAccountForm(null));
+}
+
+function openManageCats(type) {
+  const defs = type === 'income' ? ICATS : CATS;
+  const rows = Object.entries(defs).map(([key, d]) => {
+    const usage = categoryUsage(type, key);
+    const system = key === 'other' || key === 'salary';
+    return `<button class="manage-row" data-editcat="${esc(key)}">
+      <span class="tile" style="background:${d.soft}">${esc(d.emoji)}</span>
+      <span class="manage-body">
+        <span class="manage-name">${esc(d.label)}</span>
+        <span class="manage-sub">${usage ? `${usage} ${usage === 1 ? 'entry' : 'entries'}` : system ? 'Fallback category' : 'Not used yet'}</span>
+      </span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>`;
+  }).join('');
+
+  const html = `<div class="seg">
+      <button class="seg-btn ${type === 'expense' ? 'active' : ''}" data-cattype="expense">Spending</button>
+      <button class="seg-btn ${type === 'income' ? 'active' : ''}" data-cattype="income">Income</button>
+    </div>
+    <div class="manage-list">${rows}</div>
+    <button class="primary-btn" id="manageAddCat">+ Add category</button>
+    <p class="sheet-note">Tap any category to rename it, change its emoji or delete it. Categories used by entries are protected.</p>`;
+  openSheet(type === 'income' ? 'Income categories' : 'Spending categories', html);
+
+  sheetBody.querySelectorAll('[data-cattype]').forEach((btn) => {
+    btn.addEventListener('click', () => openManageCats(btn.dataset.cattype));
+  });
+  sheetBody.querySelectorAll('[data-editcat]').forEach((btn) => {
+    btn.addEventListener('click', () => openCatForm(type, btn.dataset.editcat));
+  });
+  document.getElementById('manageAddCat').addEventListener('click', () => openCatForm(type, null));
+}
+
+function openCatForm(type, key) {
+  const defs = type === 'income' ? ICATS : CATS;
+  const existing = key ? defs[key] : null;
+  if (key && !existing) return;
+  const system = key === 'other' || key === 'salary';
+  const usage = key ? categoryUsage(type, key) : 0;
+  const html = `<form class="sheet-form" id="catForm">
+    <label>Name<input id="catName" required maxlength="40" autocomplete="off" value="${existing ? esc(existing.label) : ''}" placeholder="e.g. Subscriptions" /></label>
+    <label>Emoji<input id="catEmoji" maxlength="8" autocomplete="off" value="${existing ? esc(existing.emoji) : '✨'}" placeholder="✨" /></label>
+    <button class="primary-btn" type="submit">${existing ? 'Save changes' : 'Add category'}</button>
+  </form>
+  ${existing && !system ? '<button class="danger-link" id="catDelete">Delete category</button>' : ''}
+  <p class="sheet-note">${usage ? `${usage} ${usage === 1 ? 'entry uses' : 'entries use'} this category. You can rename it, but not delete it.` : system ? 'This is a fallback category, so it cannot be deleted.' : 'This category is not used by any entry.'}</p>`;
+  openSheet(existing ? 'Edit category' : 'New category', html);
+
+  document.getElementById('catForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = asText(document.getElementById('catName').value.trim(), 40);
+    if (!label) return;
+    const emoji = cleanEmoji(document.getElementById('catEmoji').value, '✨');
+    if (existing) {
+      state.cats[type][key] = { ...state.cats[type][key], label, emoji };
+      toast('Category updated', '✅');
+    } else {
+      const palette = CAT_PALETTE[Object.keys(state.cats[type]).length % CAT_PALETTE.length];
+      const newKey = 'c' + uid();
+      state.cats[type][newKey] = { label, emoji, color: palette.color, soft: palette.soft };
+      if (ui.type === type && !existing) ui.category = newKey;
+      toast('Category added', emoji);
+    }
+    applyCatalogs();
+    saveState();
+    renderAll();
+    openManageCats(type);
+  });
+
+  const del = document.getElementById('catDelete');
+  if (del) {
+    armDelete(del, 'Delete category', () => {
+      if (usage) {
+        toast(`Can't delete — ${usage} ${usage === 1 ? 'entry uses' : 'entries use'} it`, '⚠️');
+        return;
+      }
+      delete state.cats[type][key];
+      applyCatalogs();
+      if (ui.category === key) ui.category = Object.keys(type === 'income' ? ICATS : CATS)[0] || 'other';
+      finalizeState();
+      saveState();
+      renderAll();
+      openManageCats(type);
+      toast('Category deleted', '🗑️');
+    });
+  }
+}
+
+function openManageModes() {
+  const rows = Object.entries(MODES).map(([key, m]) => {
+    const usage = modeUsage(key);
+    return `<button class="manage-row" data-editmode="${esc(key)}">
+      <span class="tile" style="background:${m.soft};color:#2a2a31;font-size:11px;font-weight:800">${esc(m.badge)}</span>
+      <span class="manage-body">
+        <span class="manage-name">${esc(m.label)}</span>
+        <span class="manage-sub">${state.accounts[m.account] ? esc(state.accounts[m.account].name) : 'No account'}${usage ? ` · ${usage} ${usage === 1 ? 'entry' : 'entries'}` : ''}</span>
+      </span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>`;
+  }).join('');
+  const html = `<div class="manage-list">${rows}</div>
+    <button class="primary-btn" id="manageAddMode">+ Add payment mode</button>
+    <p class="sheet-note">A payment mode is how money leaves an account — UPI, card, cash. Each new account gets one automatically.</p>`;
+  openSheet('Payment modes', html);
+
+  sheetBody.querySelectorAll('[data-editmode]').forEach((btn) => {
+    btn.addEventListener('click', () => openModeForm(btn.dataset.editmode));
+  });
+  document.getElementById('manageAddMode').addEventListener('click', () => openModeForm(null));
+}
+
+function openModeForm(key) {
+  const existing = key ? MODES[key] : null;
+  if (key && !existing) return;
+  const usage = key ? modeUsage(key) : 0;
+  const accounts = Object.values(state.accounts);
+  if (!accounts.length) {
+    toast('Add an account first', '⚠️');
+    return;
+  }
+  const html = `<form class="sheet-form" id="modeForm">
+    <label>Name<input id="modeName" required maxlength="30" autocomplete="off" value="${existing ? esc(existing.label) : ''}" placeholder="e.g. PhonePe" /></label>
+    <label>Short badge<input id="modeBadge" maxlength="3" autocomplete="off" value="${existing ? esc(existing.badge) : ''}" placeholder="PP" /></label>
+    <label>Linked account
+      <select id="modeAccount">${accounts.map((a) => `<option value="${esc(a.id)}"${existing && existing.account === a.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+    </label>
+    <button class="primary-btn" type="submit">${existing ? 'Save changes' : 'Add payment mode'}</button>
+  </form>
+  ${existing ? '<button class="danger-link" id="modeDelete">Delete payment mode</button>' : ''}
+  <p class="sheet-note">${usage ? `${usage} ${usage === 1 ? 'entry uses' : 'entries use'} this mode, so it cannot be deleted.` : 'Deleting a mode only hides it from the picker.'}</p>`;
+  openSheet(existing ? 'Edit payment mode' : 'New payment mode', html);
+
+  document.getElementById('modeForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = asText(document.getElementById('modeName').value.trim(), 30);
+    if (!label) return;
+    const account = document.getElementById('modeAccount').value;
+    const badge = Array.from(document.getElementById('modeBadge').value.trim()).slice(0, 3).join('') || accountInitials(label);
+    if (existing) {
+      state.modes[key] = { ...state.modes[key], label, badge, account };
+      toast('Payment mode updated', '✅');
+    } else {
+      const newKey = 'm' + uid();
+      state.modes[newKey] = { label, badge, account, color: '#6F6F78', soft: '#F1F1F4' };
+      if (ui.mode === '') ui.mode = newKey;
+      toast('Payment mode added', '💳');
+    }
+    applyCatalogs();
+    saveState();
+    renderAll();
+    openManageModes();
+  });
+
+  const del = document.getElementById('modeDelete');
+  if (del) {
+    armDelete(del, 'Delete payment mode', () => {
+      if (usage) {
+        toast(`Can't delete — ${usage} ${usage === 1 ? 'entry uses' : 'entries use'} it`, '⚠️');
+        return;
+      }
+      if (Object.keys(MODES).length <= 1) {
+        toast('Keep at least one payment mode', '⚠️');
+        return;
+      }
+      delete state.modes[key];
+      if (ui.mode === key) ui.mode = Object.keys(MODES)[0] || '';
+      finalizeState();
+      saveState();
+      renderAll();
+      openManageModes();
+      toast('Payment mode deleted', '🗑️');
+    });
+  }
+}
+
+function openDataSheet() {
+  const html = `<div style="display:flex;flex-direction:column;gap:10px">
+    <button class="primary-btn" id="exportBtn">Download a backup</button>
+    <label class="ghost-btn" style="display:grid;place-items:center;cursor:pointer">Restore from a backup<input id="importFile" type="file" accept=".json,application/json" hidden /></label>
+    <button class="ghost-btn" id="startOverBtn2">Start over</button>
+    <button class="danger-link" id="eraseBtn">Erase everything on this device</button>
+  </div>
+  <p class="sheet-note">A backup is a small JSON file with your accounts, entries, bills and settings. Restoring replaces what is here now.</p>`;
+  openSheet('Backup & data', html);
+
+  document.getElementById('exportBtn').addEventListener('click', downloadBackup);
+  document.getElementById('importFile').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) restoreBackup(file);
+    e.target.value = '';
+  });
+  document.getElementById('startOverBtn2').addEventListener('click', () => {
+    closeSheet();
+    showWelcome();
+  });
+  armDelete(document.getElementById('eraseBtn'), 'Erase everything', () => {
+    resetApp();
+  });
+}
+
+function downloadBackup() {
+  const payload = {
+    app: 'paisa',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    state,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `paisa-backup-${todayKey()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast('Backup downloaded', '💾');
+}
+
+async function restoreBackup(file) {
+  try {
+    const parsed = JSON.parse(await file.text());
+    const raw = parsed && parsed.state ? parsed.state : parsed;
+    if (!raw || typeof raw !== 'object' || (!raw.accounts && !Array.isArray(raw.transactions))) {
+      throw new Error('not a paisa backup');
+    }
+    const next = normalizeState(raw);
+    next.onboarded = true;
+    state = next;
+    finalizeState();
+    saveState();
+    closeSheet();
+    renderAll();
+    switchTab('home');
+    toast('Backup restored', '✅');
+  } catch (e) {
+    toast('That file is not a Paisa backup', '⚠️');
+  }
+}
+
+/* ============================ toast ============================ */
+let toastTimer = null;
+function toast(msg, emoji, action) {
+  const el = document.getElementById('toast');
+  document.getElementById('toastMsg').textContent = msg;
+  document.getElementById('toastIcon').textContent = emoji || '✅';
+  const act = document.getElementById('toastAct');
+  act.hidden = !action;
+  if (action) {
+    act.textContent = action.label;
+    act.onclick = () => {
+      act.hidden = true;
+      action.fn();
+    };
+  }
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
+}
+
+/* ============================ tabs ============================ */
+const tabbar = document.getElementById('tabbar');
+const tabInk = document.getElementById('tabInk');
+const tabs = Array.from(tabbar.querySelectorAll('.tab'));
+
+function switchTab(t) {
+  ui.tab = t;
+  tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+  document.querySelectorAll('.view').forEach((v) => v.classList.remove('is-active'));
+  const view = document.getElementById('view-' + t);
+  if (view) view.classList.add('is-active');
+  const idx = Math.max(0, tabs.findIndex((b) => b.dataset.tab === t));
+  tabInk.style.setProperty('--i', idx);
+
+  if (t === 'home') renderHome();
+  if (t === 'stats') renderStats();
+  if (t === 'add') renderAdd();
+  if (t === 'bills') renderBills();
+  if (t === 'accounts') renderAccounts();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+tabs.forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+document.querySelectorAll('[data-tab]').forEach((el) => {
+  if (!el.classList.contains('tab')) el.addEventListener('click', () => switchTab(el.dataset.tab));
+});
+
+/* ============================ home events ============================ */
+document.querySelectorAll('[data-quick]').forEach((b) => {
+  b.addEventListener('click', () => {
+    ui.type = b.dataset.quick;
+    ui.category = ui.type === 'income' ? 'salary' : 'food';
+    switchTab('add');
+  });
+});
+
+const searchWrap = document.getElementById('searchWrap');
+document.getElementById('searchBtn').addEventListener('click', () => {
+  searchWrap.classList.toggle('open');
+  if (searchWrap.classList.contains('open')) {
+    document.getElementById('txSearch').focus();
+  } else {
+    document.getElementById('txSearch').value = '';
+    ui.search = '';
+    renderTxList();
+  }
+});
+document.getElementById('txSearch').addEventListener('input', (e) => {
+  ui.search = e.target.value;
+  renderTxList();
+});
+
+document.getElementById('seeAll').addEventListener('click', () => {
+  ui.showAll = !ui.showAll;
+  document.getElementById('seeAll').textContent = ui.showAll ? 'Show less' : 'See all';
+  renderTxList();
+});
+
+document.getElementById('txList').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-tx]');
+  if (row) openEditTx(row.dataset.tx);
+});
+
+const hiName = document.getElementById('hiName');
+hiName.addEventListener('click', () => {
+  hiName.contentEditable = 'true';
+  hiName.focus();
+  const range = document.createRange();
+  range.selectNodeContents(hiName);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+hiName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    hiName.blur();
+  }
+});
+hiName.addEventListener('blur', () => {
+  hiName.contentEditable = 'false';
+  const v = hiName.textContent.trim().slice(0, 20);
+  state.name = v || 'Friend';
+  saveState();
+  renderHome();
+});
+
+/* ============================ stats events ============================ */
+document.getElementById('mPrev').addEventListener('click', () => {
+  state.viewMonth = shiftMonth(state.viewMonth, -1);
+  ui.selectedCat = null;
+  saveState();
+  renderStats();
+});
+document.getElementById('mNext').addEventListener('click', () => {
+  state.viewMonth = shiftMonth(state.viewMonth, 1);
+  ui.selectedCat = null;
+  saveState();
+  renderStats();
+});
+document.querySelectorAll('#statsSeg .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    ui.statsMode = b.dataset.mode;
+    ui.selectedCat = null;
+    renderStats();
+  });
+});
+
+/* ============================ add events ============================ */
+document.querySelectorAll('#typeSeg .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    ui.type = b.dataset.type;
+    const defs = ui.type === 'income' ? ICATS : CATS;
+    if (!defs[ui.category]) ui.category = Object.keys(defs)[0] || (ui.type === 'income' ? 'salary' : 'other');
+    renderAdd();
+  });
+});
+
+document.getElementById('amount').addEventListener('input', (e) => {
+  let v = e.target.value.replace(/[^0-9.]/g, '');
+  const parts = v.split('.');
+  if (parts.length > 2) v = parts[0] + '.' + parts.slice(1).join('');
+  e.target.value = v;
+});
+
+document.querySelectorAll('.quick-amts button').forEach((b) => {
+  b.addEventListener('click', () => {
+    const inp = document.getElementById('amount');
+    const cur = parseFloat(inp.value) || 0;
+    inp.value = String(cur + Number(b.dataset.amt));
+    inp.focus();
+  });
+});
+
+document.getElementById('pickCategory').addEventListener('click', openCategoryPicker);
+document.getElementById('pickMode').addEventListener('click', openModePicker);
+document.getElementById('pickFrom').addEventListener('click', () => openAccountPicker('from'));
+document.getElementById('pickTo').addEventListener('click', () => openAccountPicker('to'));
+
+document.getElementById('tagInput').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const v = e.target.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
+  if (v && !ui.tags.includes(v)) ui.tags.push(v);
+  e.target.value = '';
+  renderTags();
+});
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+  const amount = Math.round((parseFloat(document.getElementById('amount').value) || 0) * 100) / 100;
+  if (!amount || amount <= 0) {
+    toast('Enter an amount first', '⚠️');
+    return;
+  }
+  const date = document.getElementById('txDate').value || todayKey();
+  const time = document.getElementById('txTime').value || '12:00';
+  const note = document.getElementById('note').value.trim();
+  const tags = ui.tags.slice();
+
+  if (ui.type === 'transfer') {
+    if (ui.from === ui.to) {
+      toast('Pick two different accounts', '⚠️');
+      return;
+    }
+    state.transactions.push({
+      id: uid(), type: 'transfer', amount,
+      from: ui.from, to: ui.to,
+      note: note || 'Transfer', date, time, tags,
+    });
+    toast(`Transferred ${money(amount)}`, '🔁');
+  } else {
+    const def = getCat(ui.category, ui.type);
+    state.transactions.push({
+      id: uid(), type: ui.type, amount,
+      category: ui.category, mode: ui.mode,
+      note: note || def.label, date, time, tags,
+    });
+    toast(`${ui.type === 'income' ? 'Income' : 'Expense'} ${money2(amount)} saved`, def.emoji);
+  }
+
+  saveState();
+  document.getElementById('amount').value = '';
+  document.getElementById('note').value = '';
+  ui.tags = [];
+  renderAll();
+  switchTab('home');
+});
+
+/* ============================ bills events ============================ */
+document.querySelectorAll('#billSeg .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    ui.billStatus = b.dataset.status;
+    renderBills();
+  });
+});
+document.getElementById('billSearch').addEventListener('input', (e) => {
+  ui.billQuery = e.target.value;
+  renderBills();
+});
+document.getElementById('addBillBtn').addEventListener('click', openAddBill);
+document.getElementById('billsList').addEventListener('click', (e) => {
+  const pay = e.target.closest('[data-pay]');
+  if (pay) {
+    e.stopPropagation();
+    markBillPaid(pay.dataset.pay);
+    return;
+  }
+  const row = e.target.closest('[data-bill]');
+  if (row) openBillForm(row.dataset.bill);
+});
+
+/* ============================ accounts events ============================ */
+document.getElementById('showBal').addEventListener('change', (e) => {
+  state.showBalance = e.target.checked;
+  saveState();
+  renderAccounts();
+});
+document.getElementById('addAcctBtn').addEventListener('click', () => openAccountForm(null));
+document.getElementById('acctSections').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-acctopen]');
+  if (row) openAccountForm(row.dataset.acctopen);
+});
+
+/* ============================ settings ============================ */
+document.getElementById('settingsBtn').addEventListener('click', openSettings);
+
+/* ============================ reminders ============================ */
+function sendReminder() {
+  toast('No entry today — log today’s spends in 10 seconds.', '📝', {
+    label: 'Log now',
+    fn: () => switchTab('add'),
+  });
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification('Paisa', { body: "Don't forget to log today's spending.", tag: 'paisa-reminder' });
+    } catch (e) { /* ignore */ }
+  }
+}
+
+function checkReminder() {
+  const tk = todayKey();
+  if (state.lastReminder === tk || hasToday()) return;
+  state.lastReminder = tk;
+  saveState();
+  sendReminder();
+}
+
+document.getElementById('bellBtn').addEventListener('click', async () => {
+  if (!('Notification' in window)) {
+    toast('This browser does not support notifications', '🔔');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    toast('Notifications are on', '🔔');
+    return;
+  }
+  const p = await Notification.requestPermission();
+  toast(p === 'granted' ? 'Notifications on — reminders enabled' : 'Notifications are off', '🔔');
+});
+
+/* ============================ sign-in + cloud ============================ */
+const authGate = document.getElementById('authGate');
+const authStatus = document.getElementById('authStatus');
+const authRetry = document.getElementById('authRetry');
+const googleBtn = document.getElementById('googleSignIn');
+
+let cloudUser = null;
+let cloudMode = 'checking'; /* checking | signed-out | signed-in | blocked */
+let cloudWarned = false;
+let sessionUid = null;
+let sessionStarted = false;
+
+function gateStatus(text, isError) {
+  if (!authStatus) return;
+  authStatus.textContent = text || '';
+  authStatus.classList.toggle('error', Boolean(isError));
+}
+
+function gateButtons(signIn, retry) {
+  if (googleBtn) googleBtn.hidden = !signIn;
+  if (authRetry) authRetry.hidden = !retry;
+  if (googleBtn) googleBtn.disabled = false;
+}
+
+function openGate(status, isError) {
+  if (!authGate) return;
+  authGate.hidden = false;
+  document.body.style.overflow = 'hidden';
+  gateStatus(status, isError);
+}
+
+function closeGate() {
+  if (!authGate) return;
+  authGate.hidden = true;
+  document.body.style.overflow = '';
+}
+
+function cloudErrorMessage(err) {
+  const code = String((err && (err.code || err.message)) || '');
+  if (/popup-blocked/.test(code)) return 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.';
+  if (/popup-closed-by-user|cancelled-popup-request/.test(code)) return 'Sign-in was closed before it finished. Try again.';
+  if (/unauthorized-domain/.test(code)) return 'This address is not allowed for sign-in yet. Add it under Authentication → Settings → Authorized domains in Firebase.';
+  if (/operation-not-allowed/.test(code)) return 'Google sign-in is not switched on for this project yet. Enable it under Authentication → Sign-in method.';
+  if (/network-request-failed|offline|unavailable/.test(code)) return 'Could not reach your account. Check your internet connection and try again.';
+  if (/permission|insufficient|unauthenticated/.test(code)) return 'Signed in, but your saved entries could not be opened. Check the Firestore rules.';
+  return 'Something went wrong while signing in. Please try again.';
+}
+
+async function enterAccount(user) {
+  if (!user) return;
+  if (sessionUid === user.uid) return;
+  sessionUid = user.uid;
+  cloudUser = user;
+  cloudMode = 'signed-in';
+
+  openGate('Opening your entries…');
+  gateButtons(false, false);
+
+  let remote = null;
+  let reachable = true;
+  try {
+    remote = await window.PaisaCloud.load();
+  } catch (err) {
+    reachable = false;
+  }
+
+  if (remote && remote.payload && typeof remote.payload === 'object') {
+    state = normalizeState(remote.payload);
+    state.onboarded = true;
+    state.viewMonth = state.viewMonth || monthKeyOfDate(new Date());
+    finalizeState();
+    persistLocal();
+    renderAll();
+    switchTab('home');
+    closeGate();
+    checkReminder();
+    toast(`Welcome back${state.name && state.name !== 'Friend' ? ', ' + state.name : ''}`, '👋');
+    return;
+  }
+
+  if (state.onboarded) {
+    /* First sign-in on a browser that already has entries: adopt them. */
+    renderAll();
+    closeGate();
+    if (reachable) {
+      window.PaisaCloud.save(state)
+        .then(() => toast('Your entries are now saved to your account', '☁️'))
+        .catch(() => toast('Saved on this device. Account sync will retry.', '📶'));
+    } else {
+      toast('Offline — showing entries saved on this device', '📶');
+    }
+    return;
+  }
+
+  /* Brand-new account: ask for a name and a starting point. */
+  renderAll();
+  closeGate();
+  showWelcome();
+}
+
+function startSession() {
+  if (sessionStarted) return;
+  sessionStarted = true;
+  void bootAuthGate();
+}
+
+async function bootAuthGate() {
+  const cloud = window.PaisaCloud;
+  if (!cloud) {
+    cloudMode = 'blocked';
+    gateButtons(false, true);
+    openGate('Sign-in could not load. Check your connection, then try again.', true);
+    return;
+  }
+
+  gateButtons(false, false);
+  openGate('Checking your account…');
+
+  let user = null;
+  try {
+    user = await cloud.ready();
+  } catch (err) {
+    cloudMode = 'blocked';
+    gateButtons(false, true);
+    openGate(cloudErrorMessage(err), true);
+    return;
+  }
+
+  if (!user) {
+    cloudMode = 'signed-out';
+    gateButtons(true, false);
+    openGate('Sign in once — after that, your entries follow you to any device.', false);
+    return;
+  }
+
+  await enterAccount(user);
+}
+
+async function handleSignIn() {
+  if (!window.PaisaCloud) return;
+  gateButtons(false, false);
+  googleBtn.disabled = true;
+  openGate('Opening Google…');
+  try {
+    const user = await window.PaisaCloud.signIn();
+    if (!user) {
+      gateButtons(true, false);
+      openGate('Sign-in did not finish. Try again.', true);
+      return;
+    }
+    await enterAccount(user);
+  } catch (err) {
+    cloudMode = 'signed-out';
+    gateButtons(true, false);
+    openGate(cloudErrorMessage(err), true);
+  }
+}
+
+if (googleBtn) googleBtn.addEventListener('click', handleSignIn);
+if (authRetry) authRetry.addEventListener('click', () => window.location.reload());
+window.addEventListener('paisa-cloud-ready', startSession);
+if (window.PaisaCloud) startSession();
+
+/* If the cloud module never loads (offline), let startSession offer a retry. */
+setTimeout(() => { if (!window.PaisaCloud) { sessionStarted = false; startSession(); } }, 4000);
+
+/* ============================ init ============================ */
+function renderAll() {
+  renderHome();
+  renderStats();
+  renderAdd();
+  renderBills();
+  renderAccounts();
+}
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (ui.tab === 'stats') renderStats();
+  }, 160);
+});
+
+loadState();
+state.viewMonth = state.viewMonth || monthKeyOfDate(new Date());
+
+const now = new Date();
+document.getElementById('txDate').value = dstr(now);
+document.getElementById('txTime').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+renderAll();
+switchTab('home');
+
+/* first-run setup */
+document.getElementById('wFresh').addEventListener('click', () => {
+  applySetup('fresh', document.getElementById('wName').value);
+});
+document.getElementById('wSample').addEventListener('click', () => {
+  applySetup('sample', document.getElementById('wName').value);
+});
+document.getElementById('wCancel').addEventListener('click', hideWelcome);
+
+if (state.onboarded) checkReminder();
+
+/* sign-in gate decides what to show next */
+
+/* ============================ offline / installable ============================ */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* offline support optional */ });
+  });
+}
+
+

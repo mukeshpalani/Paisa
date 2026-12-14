@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://paisa-37.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src https://paisa-37.firebaseapp.com https://accounts.google.com; base-uri 'none'; form-action 'none'; object-src 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#f6f6f4" />
+  <title>Paisa — your money, clearly</title>
+  <meta name="description" content="Paisa is a simple, private money tracker for India — expenses, income, accounts, bills and monthly insights in rupees." />
+  <meta property="og:title" content="Paisa — your money, clearly" />
+  <meta property="og:description" content="Track spending, income, accounts and bills in ₹. Private, fast, and installable." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Paisa" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Paisa" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+
+  <div class="welcome" id="authGate">
+    <div class="welcome-card">
+      <div class="welcome-top">
+        <div class="brand welcome-brand">paisa<span>.</span></div>
+        <span class="welcome-badge">₹</span>
+      </div>
+      <p class="welcome-kicker">Your money, clearly</p>
+      <h1>Sign in to keep<br />your money with you.</h1>
+      <p class="welcome-sub">Continue with your Google account. Your entries are saved privately under that account and come back on any phone or laptop.</p>
+      <button class="google-btn" id="googleSignIn" hidden>
+        <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+      <button class="google-btn retry" id="authRetry" hidden>Try again</button>
+      <p class="auth-status" id="authStatus" role="status">Checking your account…</p>
+      <p class="welcome-note">Only you can read your entries. No ads, no sharing, no tracking.</p>
+    </div>
+  </div>
+
+  <div class="welcome" id="welcome" hidden>
+    <div class="welcome-card">
+      <div class="welcome-top">
+        <div class="brand welcome-brand">paisa<span>.</span></div>
+        <span class="welcome-badge">₹</span>
+      </div>
+      <p class="welcome-kicker">Your money, clearly</p>
+      <h1>Start with a<br />clean slate.</h1>
+      <p class="welcome-sub">Track spending, income, accounts and bills in rupees. Everything you enter is saved to your Google account.</p>
+      <label class="welcome-field">
+        <span>What should we call you?</span>
+        <input id="wName" maxlength="20" placeholder="Your name" autocomplete="off" />
+      </label>
+      <div class="welcome-actions">
+        <button class="primary-btn" id="wFresh">Start fresh</button>
+        <button class="welcome-sample" id="wSample">Explore with sample data</button>
+      </div>
+      <button class="welcome-cancel" id="wCancel" hidden>Cancel</button>
+      <p class="welcome-note" id="welcomeNote">Change or delete anything later in Settings.</p>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">paisa<span>.</span></div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="settingsBtn" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6 1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 8.9c.14.37.4.7.75.94.3.2.65.31 1 .31H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button class="icon-btn" id="bellBtn" aria-label="Notifications">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span class="bell-dot" id="bellDot"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- ================= HOME ================= -->
+    <section class="view is-active" id="view-home">
+      <div class="home-head">
+        <div class="avatar" id="avatar">V</div>
+        <div class="hi">
+          <p class="hi-sub" id="hiSub">Good morning,</p>
+          <h1 class="hi-name" id="hiName" title="Tap to edit">Vasudha</h1>
+        </div>
+      </div>
+
+      <div class="scope-row" id="scopeRow" aria-label="Filter by account"></div>
+
+      <section class="card cashflow">
+        <div class="cf-head"><span class="cf-label">Cash flow</span><span class="cf-pill" id="cfPill">This month</span></div>
+        <div class="cf-grid">
+          <div><p class="cf-k out">Spending</p><p class="cf-v num" id="cfSpent">₹0</p></div>
+          <div class="cf-r"><p class="cf-k in">Income</p><p class="cf-v num" id="cfIncome">₹0</p></div>
+        </div>
+        <div class="cf-net"><span>Net balance</span><span class="num" id="cfNet">₹0</span></div>
+      </section>
+
+      <div class="qa-row">
+        <button class="qa qa-out" data-quick="expense">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>Expense
+        </button>
+        <button class="qa qa-in" data-quick="income">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Income
+        </button>
+      </div>
+
+      <button class="card insight-card" id="homeInsight">
+        <span class="tile t-orange" id="homeInsightEmoji">✂️</span>
+        <span class="insight-body">
+          <span class="insight-kicker">Smart insight</span>
+          <span class="insight-title" id="homeInsightTitle"></span>
+          <span class="insight-text" id="homeInsightText"></span>
+        </span>
+      </button>
+
+      <section class="block">
+        <div class="sec-head">
+          <h2>Recent transactions</h2>
+          <div class="sec-actions">
+            <button class="icon-btn ghost sm" id="searchBtn" aria-label="Search transactions">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </button>
+            <button class="link" id="seeAll">See all</button>
+          </div>
+        </div>
+        <div class="search-wrap" id="searchWrap"><input id="txSearch" type="text" placeholder="Search transactions…" autocomplete="off" /></div>
+        <ul class="tx-list" id="txList"></ul>
+      </section>
+
+      <section class="block" id="billsMiniBlock">
+        <div class="sec-head"><h2>Upcoming bills</h2><button class="link" data-tab="bills">View all</button></div>
+        <div class="card mini-bills" id="billsMini"></div>
+      </section>
+    </section>
+
+    <!-- ================= STATS ================= -->
+    <section class="view" id="view-stats">
+      <div class="month-pill">
+        <button id="mPrev" aria-label="Previous month">‹</button>
+        <span id="monthLabel">December 2026</span>
+        <button id="mNext" aria-label="Next month">›</button>
+      </div>
+
+      <div class="sec-head"><h2>Categories</h2><span class="muted" id="catTotal"></span></div>
+
+      <div class="stats-grid">
+        <section class="card cat-card">
+          <div class="seg" id="statsSeg">
+            <button class="seg-btn active" data-mode="expense">Spending</button>
+            <button class="seg-btn" data-mode="income">Income</button>
+          </div>
+          <div class="donut-wrap">
+            <svg id="donut" class="donut" viewBox="0 0 200 200" role="img" aria-label="Categories chart"></svg>
+            <div class="donut-center"><p class="num" id="donutTotal">₹0</p><span id="donutSub">spent</span></div>
+          </div>
+          <div class="cat-list" id="catList"></div>
+        </section>
+
+        <section class="card trend-card">
+          <div class="sec-head"><h2>Trends</h2><span class="muted" id="trendNote"></span></div>
+          <p class="chart-label">Total</p>
+          <div class="chart-box" id="lineChart"></div>
+          <p class="chart-label">Day-wise</p>
+          <div class="chart-box" id="barChart"></div>
+        </section>
+      </div>
+
+      <section class="block">
+        <div class="sec-head"><h2>Smart insights</h2></div>
+        <div class="insights" id="insights"></div>
+      </section>
+    </section>
+
+    <!-- ================= ADD ================= -->
+    <section class="view" id="view-add">
+      <h1 class="view-title">Add transaction</h1>
+
+      <div class="seg seg3" id="typeSeg">
+        <button class="seg-btn active" data-type="expense">Expense</button>
+        <button class="seg-btn" data-type="income">Income</button>
+        <button class="seg-btn" data-type="transfer">Transfer</button>
+      </div>
+
+      <div class="meta-row">
+        <label class="meta-field">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+          <input type="date" id="txDate" />
+        </label>
+        <label class="meta-field">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <input type="time" id="txTime" />
+        </label>
+      </div>
+
+      <div class="amount-block">
+        <p class="field-label">Amount</p>
+        <div class="amount-line">
+          <span class="rupee">₹</span>
+          <input id="amount" inputmode="decimal" autocomplete="off" placeholder="0" />
+        </div>
+        <div class="quick-amts">
+          <button data-amt="100">+₹100</button>
+          <button data-amt="500">+₹500</button>
+          <button data-amt="1000">+₹1,000</button>
+        </div>
+      </div>
+
+      <div class="card pick-card" id="pickCardMain">
+        <button class="pick-row" id="pickCategory">
+          <span class="tile" id="catIcon">🍽️</span>
+          <span class="pick-body"><span class="pick-label">Category</span><span class="pick-val" id="catVal">Food and Dining</span></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
+        <div class="pick-div"></div>
+        <button class="pick-row" id="pickMode">
+          <span class="tile t-badge" id="modeIcon">₹</span>
+          <span class="pick-body"><span class="pick-label">Payment mode</span><span class="pick-val" id="modeVal">Cash</span></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="card pick-card" id="pickCardTransfer" hidden>
+        <button class="pick-row" id="pickFrom">
+          <span class="tile t-badge" id="fromIcon">HD</span>
+          <span class="pick-body"><span class="pick-label">From</span><span class="pick-val" id="fromVal">HDFC Bank</span></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
+        <div class="pick-div"></div>
+        <button class="pick-row" id="pickTo">
+          <span class="tile t-badge" id="toIcon">GP</span>
+          <span class="pick-body"><span class="pick-label">To</span><span class="pick-val" id="toVal">Google Pay</span></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="card details-card">
+        <p class="field-label">Other details</p>
+        <input id="note" placeholder="e.g. Zomato order" maxlength="80" autocomplete="off" />
+        <div class="tags-block">
+          <span class="field-label tags-label">Tags</span>
+          <div class="tag-wrap" id="tagWrap"></div>
+          <input id="tagInput" placeholder="Add a tag and press Enter" maxlength="20" autocomplete="off" />
+        </div>
+      </div>
+
+      <div class="save-dock"><button class="primary-btn" id="saveBtn">Save transaction</button></div>
+    </section>
+
+    <!-- ================= BILLS ================= -->
+    <section class="view" id="view-bills">
+      <div class="view-head"><h1 class="view-title">Scheduled bills</h1><button class="soft-btn" id="addBillBtn">+ Add bill</button></div>
+      <div class="seg" id="billSeg">
+        <button class="seg-btn active" data-status="upcoming">Upcoming</button>
+        <button class="seg-btn" data-status="completed">Completed</button>
+      </div>
+      <div class="searchbar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="billSearch" placeholder="Search bills" autocomplete="off" />
+      </div>
+      <section class="card bills-card">
+        <div class="bills-sum"><span id="billsSumLabel">Due this month</span><span class="num" id="billsSum">₹0</span></div>
+        <div id="billsList"></div>
+      </section>
+    </section>
+
+    <!-- ================= ACCOUNTS ================= -->
+    <section class="view" id="view-accounts">
+      <div class="view-head"><h1 class="view-title">Accounts</h1><button class="soft-btn" id="addAcctBtn">+ Add account</button></div>
+      <div class="acct-note">
+        <label class="switch">
+          <input type="checkbox" id="showBal" checked />
+          <span class="switch-ui"></span>
+          <span class="switch-label">Show balance</span>
+        </label>
+      </div>
+      <p class="acct-caption">Balances come from your entries, so your bank may differ.</p>
+      <div class="acct-sum-grid">
+        <div class="card acct-sum"><p>Available Balance</p><h3 class="num" id="availBal">₹0</h3></div>
+        <div class="card acct-sum"><p>Available Credit</p><h3 class="num" id="availCredit">₹0</h3></div>
+      </div>
+      <div id="acctSections"></div>
+    </section>
+  </main>
+
+  <div class="top-scrim" aria-hidden="true"></div>
+  <nav class="tabbar" id="tabbar" aria-label="Primary">
+    <span class="tab-ink" id="tabInk"></span>
+    <button class="tab" data-tab="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10.5 9-7.5 9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20z"/><path d="M9 21.5v-7h6v7"/></svg>
+      <span>Home</span>
+    </button>
+    <button class="tab" data-tab="stats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1 1 12 3"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>
+      <span>Stats</span>
+    </button>
+    <button class="tab tab-c" data-tab="add">
+      <span class="tab-add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span>Add</span>
+    </button>
+    <button class="tab" data-tab="bills">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+      <span>Bills</span>
+    </button>
+    <button class="tab" data-tab="accounts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/></svg>
+      <span>Accounts</span>
+    </button>
+  </nav>
+
+  <div class="toast-wrap"><div class="toast" id="toast">
+    <span class="toast-ic" id="toastIcon"></span>
+    <p class="toast-msg" id="toastMsg"></p>
+    <button class="toast-act" id="toastAct" hidden></button>
+  </div></div>
+
+  <div class="sheet-backdrop" id="sheetBackdrop">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><h3 id="sheetTitle">Title</h3><button class="sheet-close" id="sheetClose" aria-label="Close">×</button></div>
+      <div class="sheet-body" id="sheetBody"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script type="module" src="cloud.js"></script>
+</body>
+</html>
