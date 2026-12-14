@@ -1,0 +1,16 @@
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor folders
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Temp/test harnesses
+_mobile-test.html
+_test.html
+_shot.html
+_shot2.html

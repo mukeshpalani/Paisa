@@ -72,6 +72,12 @@ If you are signed in, each account has its own Firestore copy at `users/{uid}`.
 
 Without sign-in (or when Firestore is unreachable) the app still works from the local copy. Without a backup, clearing browser data deletes your entries.
 
+## Screenshots
+
+- [App home](screenshots/app-home.jpg) — the tracker with sample data (Home view).
+- [Sign-in gate](screenshots/signin-gate.jpg) — shown before you choose "Continue with Google".
+- [Sign-in blocked](screenshots/signin-error.jpg) — friendly message when the Google window is blocked by the browser.
+
 ## Edit and delete anything
 
 - **Transactions** — tap an entry on Home to edit it. The editor has a delete button (tap twice to confirm).
