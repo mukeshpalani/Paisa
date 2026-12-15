@@ -2310,6 +2310,7 @@ document.getElementById('bellBtn').addEventListener('click', async () => {
 /* ============================ sign-in + cloud ============================ */
 const authGate = document.getElementById('authGate');
 const authStatus = document.getElementById('authStatus');
+const authCode = document.getElementById('authCode');
 const authRetry = document.getElementById('authRetry');
 const googleBtn = document.getElementById('googleSignIn');
 
@@ -2319,10 +2320,14 @@ let cloudWarned = false;
 let sessionUid = null;
 let sessionStarted = false;
 
-function gateStatus(text, isError) {
+function gateStatus(text, isError, code) {
   if (!authStatus) return;
   authStatus.textContent = text || '';
   authStatus.classList.toggle('error', Boolean(isError));
+  if (authCode) {
+    authCode.textContent = code ? 'Code: ' + code : '';
+    authCode.hidden = !code;
+  }
 }
 
 function gateButtons(signIn, retry) {
@@ -2331,11 +2336,11 @@ function gateButtons(signIn, retry) {
   if (googleBtn) googleBtn.disabled = false;
 }
 
-function openGate(status, isError) {
+function openGate(status, isError, code) {
   if (!authGate) return;
   authGate.hidden = false;
   document.body.style.overflow = 'hidden';
-  gateStatus(status, isError);
+  gateStatus(status, isError, code);
 }
 
 function closeGate() {
@@ -2348,11 +2353,20 @@ function cloudErrorMessage(err) {
   const code = String((err && (err.code || err.message)) || '');
   if (/popup-blocked/.test(code)) return 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.';
   if (/popup-closed-by-user|cancelled-popup-request/.test(code)) return 'Sign-in was closed before it finished. Try again.';
-  if (/unauthorized-domain/.test(code)) return 'This address is not allowed for sign-in yet. Add it under Authentication → Settings → Authorized domains in Firebase.';
-  if (/operation-not-allowed/.test(code)) return 'Google sign-in is not switched on for this project yet. Enable it under Authentication → Sign-in method.';
+  if (/unauthorized-domain/.test(code)) return 'This web address is not allowed to sign in yet. Add it under Firebase → Authentication → Settings → Authorized domains.';
+  if (/operation-not-allowed|configuration-not-found|identity provider/i.test(code)) return 'Google sign-in is not switched on for this project yet. Open Firebase → Authentication → Sign-in method, add Google, and save. Then try again.';
+  if (/api-key-not-valid|invalid-api-key/.test(code)) return 'This app’s sign-in key is not accepted. Check the Firebase web app configuration.';
+  if (/too-many-requests/.test(code)) return 'Google is limiting sign-in attempts right now. Wait a minute, then try again.';
   if (/network-request-failed|offline|unavailable/.test(code)) return 'Could not reach your account. Check your internet connection and try again.';
   if (/permission|insufficient|unauthenticated/.test(code)) return 'Signed in, but your saved entries could not be opened. Check the Firestore rules.';
+  if (/internal-error/.test(code)) return 'Google could not finish the sign-in. This usually means this web address is not in the Firebase allowed list.';
   return 'Something went wrong while signing in. Please try again.';
+}
+
+/* Short, copyable code for the small line under the message. */
+function cloudErrorCode(err) {
+  const code = String((err && (err.code || '')) || '');
+  return code.startsWith('auth/') || code.startsWith('firestore/') ? code : '';
 }
 
 async function enterAccount(user) {
@@ -2367,10 +2381,12 @@ async function enterAccount(user) {
 
   let remote = null;
   let reachable = true;
+  let loadError = null;
   try {
     remote = await window.PaisaCloud.load();
   } catch (err) {
     reachable = false;
+    loadError = err;
   }
 
   if (remote && remote.payload && typeof remote.payload === 'object') {
@@ -2395,6 +2411,8 @@ async function enterAccount(user) {
       window.PaisaCloud.save(state)
         .then(() => toast('Your entries are now saved to your account', '☁️'))
         .catch(() => toast('Saved on this device. Account sync will retry.', '📶'));
+    } else if (/permission|insufficient|unauthenticated/i.test(String((loadError && loadError.code) || ''))) {
+      toast('Signed in, but your account storage is locked. Add the Firestore rules from the README.', '🔒');
     } else {
       toast('Offline — showing entries saved on this device', '📶');
     }
@@ -2431,7 +2449,7 @@ async function bootAuthGate() {
   } catch (err) {
     cloudMode = 'blocked';
     gateButtons(false, true);
-    openGate(cloudErrorMessage(err), true);
+    openGate(cloudErrorMessage(err), true, cloudErrorCode(err));
     return;
   }
 
@@ -2461,7 +2479,7 @@ async function handleSignIn() {
   } catch (err) {
     cloudMode = 'signed-out';
     gateButtons(true, false);
-    openGate(cloudErrorMessage(err), true);
+    openGate(cloudErrorMessage(err), true, cloudErrorCode(err));
   }
 }
 

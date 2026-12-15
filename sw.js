@@ -1,5 +1,5 @@
 /* Paisa service worker â€” network first, offline fallback. */
-const CACHE = 'paisa-v10';
+const CACHE = 'paisa-v11';
 const ASSETS = [
   './',
   './index.html',

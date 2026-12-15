@@ -35,6 +35,20 @@ service cloud.firestore {
 
 The app reads/writes a single document at `users/{uid}` containing your whole state (transactions, accounts, bills, categories, modes, budget, name).
 
+The rules above are also saved in [`firestore.rules`](firestore.rules) so you can copy the file contents directly.
+
+### If sign-in shows an error
+
+The gate prints a short `Code:` line under the message. Match it here:
+
+| Code | What to do |
+| --- | --- |
+| `auth/operation-not-allowed` | Google is not enabled yet. Firebase → **Authentication → Sign-in method → Google → Enable → Save**. |
+| `auth/unauthorized-domain` | Add the site's host (`mukeshpalani.github.io`) in **Authentication → Settings → Authorized domains**. |
+| `auth/popup-blocked` | Allow pop-ups for the site in the browser's address-bar settings, then try again. |
+| `auth/popup-closed-by-user` | The Google window was closed before finishing. Just try again. |
+| `permission-denied` / "storage is locked" toast | The Firestore rules have not been published. Paste `firestore.rules` into **Firestore Database → Rules → Publish**. |
+
 ## Open it
 
 Double-click `index.html`. That is enough to use every feature (local data still works if you skip the gate).
@@ -76,7 +90,7 @@ Without sign-in (or when Firestore is unreachable) the app still works from the 
 
 - [App home](screenshots/app-home.jpg) — the tracker with sample data (Home view).
 - [Sign-in gate](screenshots/signin-gate.jpg) — shown before you choose "Continue with Google".
-- [Sign-in blocked](screenshots/signin-error.jpg) — friendly message when the Google window is blocked by the browser.
+- [Sign-in error](screenshots/signin-error.jpg) — what the gate shows when Google sign-in is not enabled in Firebase yet, including the `auth/operation-not-allowed` code.
 
 ## Edit and delete anything
 
@@ -105,6 +119,7 @@ index.html            app shell and views
 styles.css            design system and responsive layout
 app.js                state, calculations, charts, editors
 cloud.js              Google sign-in and per-user Firestore storage
+firestore.rules       security rules to paste into the Firebase console
 manifest.webmanifest  installable app metadata
 sw.js                 offline cache
 icons/                app icons
