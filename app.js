@@ -2359,7 +2359,7 @@ function cloudErrorMessage(err) {
   if (/too-many-requests/.test(code)) return 'Google is limiting sign-in attempts right now. Wait a minute, then try again.';
   if (/network-request-failed|offline|unavailable/.test(code)) return 'Could not reach your account. Check your internet connection and try again.';
   if (/permission|insufficient|unauthenticated/.test(code)) return 'Signed in, but your saved entries could not be opened. Check the Firestore rules.';
-  if (/internal-error/.test(code)) return 'Google could not finish the sign-in. This usually means this web address is not in the Firebase allowed list.';
+  if (/internal-error/.test(code)) return 'Google could not finish the sign-in. Reload the page and try again.';
   return 'Something went wrong while signing in. Please try again.';
 }
 

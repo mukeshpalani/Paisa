@@ -49,6 +49,17 @@ The gate prints a short `Code:` line under the message. Match it here:
 | `auth/popup-closed-by-user` | The Google window was closed before finishing. Just try again. |
 | `permission-denied` / "storage is locked" toast | The Firestore rules have not been published. Paste `firestore.rules` into **Firestore Database → Rules → Publish**. |
 
+### About the API key in `cloud.js`
+
+GitHub secret scanning may flag the `apiKey` line as a leaked "Google API Key". This is expected: a Firebase web app has to ship that key to the browser, so it is a project identifier, not a credential. It cannot read anyone's entries on its own — Firestore rules still require a signed-in user, and sign-in only works from the authorized domains.
+
+To make the key safe even if it is copied, restrict it in **Google Cloud Console → APIs & Services → Credentials**:
+
+- **Application restrictions → Websites** — add `https://mukeshpalani.github.io/*` (and `http://localhost/*` for local testing).
+- **API restrictions → Restrict key** — allow only **Identity Toolkit API** and **Cloud Firestore API**.
+
+Then dismiss the alert in **GitHub → Security → Secret scanning** as "Won't fix" (public Firebase config). The `.github/secret_scanning.yml` file keeps new pushes to `cloud.js` from raising it again.
+
 ## Open it
 
 Double-click `index.html`. That is enough to use every feature (local data still works if you skip the gate).
