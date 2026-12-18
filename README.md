@@ -1,6 +1,6 @@
 # paisa.
 
-A small, private money tracker for India. Expenses, income, accounts, scheduled bills and categories in rupees.
+A small, private money tracker for India. Expenses, income, accounts, scheduled bills, month history and category comparisons in rupees.
 
 Plain HTML, CSS and JavaScript — no build step, no dependencies, no backend.
 
@@ -102,6 +102,14 @@ Without sign-in (or when Firestore is unreachable) the app still works from the 
 - [App home](screenshots/app-home.jpg) — the tracker with sample data (Home view).
 - [Sign-in gate](screenshots/signin-gate.jpg) — shown before you choose "Continue with Google".
 - [Sign-in error](screenshots/signin-error.jpg) — what the gate shows when Google sign-in is not enabled in Firebase yet, including the `auth/operation-not-allowed` code.
+
+## Previous months, history and comparing
+
+- Every entry is saved with its date and kept in your account — nothing is cleared when a new month starts.
+- **Home** has a month switcher (`‹ December 2026 ›`) above the cash flow card. It shows that month's spending, income, net, transactions and bills. Tap the month name to jump to any saved month.
+- **Stats** has its own month switcher for that month's category breakdown and trends. **Month history** lists every saved month with spent and income totals; tap one to open it.
+- **Compare months** (Stats) lets you pick two or more months and compare spending month over month. It lists each month's total with the change, shows which categories increased (and by how much), and includes a category-by-category breakdown table.
+- **Bills** repeats every month; use its month switcher to see upcoming or paid bills in other months.
 
 ## Edit and delete anything
 

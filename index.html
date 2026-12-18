@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#f6f6f4" />
   <title>Paisa — your money, clearly</title>
-  <meta name="description" content="Paisa is a simple, private money tracker for India — expenses, income, accounts and bills in rupees." />
+  <meta name="description" content="Paisa is a simple, private money tracker for India — expenses, income, accounts, bills, month history and spending comparison in rupees." />
   <meta property="og:title" content="Paisa — your money, clearly" />
   <meta property="og:description" content="Track spending, income, accounts and bills in ₹. Private, fast, and installable." />
   <meta property="og:type" content="website" />
@@ -94,6 +94,12 @@
         </div>
       </div>
 
+      <div class="month-pill home-month-pill" id="homeMonthPill">
+        <button id="homePrev" aria-label="Previous month">‹</button>
+        <button type="button" class="month-jump" id="homeMonthLabel" title="Pick a month">December 2026</button>
+        <button id="homeNext" aria-label="Next month">›</button>
+      </div>
+
       <div class="scope-row" id="scopeRow" aria-label="Filter by account"></div>
 
       <section class="card cashflow">
@@ -116,7 +122,7 @@
 
       <section class="block">
         <div class="sec-head">
-          <h2>Recent transactions</h2>
+          <h2 id="txHeading">Recent transactions</h2>
           <div class="sec-actions">
             <button class="icon-btn ghost sm" id="searchBtn" aria-label="Search transactions">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -129,7 +135,7 @@
       </section>
 
       <section class="block" id="billsMiniBlock">
-        <div class="sec-head"><h2>Upcoming bills</h2><button class="link" data-tab="bills">View all</button></div>
+        <div class="sec-head"><h2 id="billsMiniTitle">Upcoming bills</h2><button class="link" id="billsMiniViewAll" data-tab="bills">View all</button></div>
         <div class="card mini-bills" id="billsMini"></div>
       </section>
     </section>
@@ -138,9 +144,16 @@
     <section class="view" id="view-stats">
       <div class="month-pill">
         <button id="mPrev" aria-label="Previous month">‹</button>
-        <span id="monthLabel">December 2026</span>
+        <button type="button" class="month-jump" id="monthLabel" title="Pick a month">December 2026</button>
         <button id="mNext" aria-label="Next month">›</button>
       </div>
+
+      <div class="stats-tools">
+        <button class="tool-btn" id="openHistoryBtn"><span>📅</span> Month history</button>
+        <button class="tool-btn accent" id="openCompareBtn"><span>⚖️</span> Compare months</button>
+      </div>
+
+      <section class="card compare-panel" id="comparePanel" hidden aria-live="polite"></section>
 
       <div class="sec-head"><h2>Categories</h2><span class="muted" id="catTotal"></span></div>
 
@@ -248,7 +261,7 @@
       <div class="view-head"><h1 class="view-title">Scheduled bills</h1><button class="soft-btn" id="addBillBtn">+ Add bill</button></div>
       <div class="month-pill" id="billMonthPill">
         <button id="billPrev" aria-label="Previous month">‹</button>
-        <span id="billMonthLabel">December 2026</span>
+        <button type="button" class="month-jump" id="billMonthLabel" title="Pick a month">December 2026</button>
         <button id="billNext" aria-label="Next month">›</button>
       </div>
       <p class="bills-caption">Bills repeat every month. Edit the amount once to update this and upcoming months; delete a bill to stop it.</p>

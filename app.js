@@ -102,6 +102,10 @@ const monthLabel = (key) => {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 };
+const monthShortLabel = (key) => {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+};
 const daysInMonth = (key) => {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m, 0).getDate();
@@ -574,13 +578,37 @@ const ui = {
   showAll: false,
   search: '',
   scope: 'all',
+  homeMonth: null,
   billStatus: 'upcoming',
   billQuery: '',
   billMonth: null,
+  compareSel: [],
+  compareMonths: [],
   addMonth: null,
   creditView: 'available',
   tab: 'home',
 };
+
+function homeMonthKey() {
+  const cur = monthKeyOfDate(new Date());
+  return ui.homeMonth && /^\d{4}-\d{2}$/.test(ui.homeMonth) ? ui.homeMonth : cur;
+}
+
+/* Every month that has saved activity, plus this month and last month. */
+function historyMonths(extraKey) {
+  const cur = monthKeyOfDate(new Date());
+  const set = new Set([cur, shiftMonth(cur, -1)]);
+  if (extraKey && /^\d{4}-\d{2}$/.test(extraKey)) set.add(extraKey);
+  for (const t of state.transactions) {
+    if (t.date && /^\d{4}-\d{2}/.test(t.date)) set.add(t.date.slice(0, 7));
+  }
+  for (const b of state.bills) {
+    for (const k of Object.keys(b.paid || {})) {
+      if (/^\d{4}-\d{2}$/.test(k)) set.add(k);
+    }
+  }
+  return [...set].sort().reverse();
+}
 
 function blankState(name) {
   const now = new Date();
@@ -665,6 +693,10 @@ function applySetup(kind, name) {
   }
   saveState();
   hideWelcome();
+  ui.homeMonth = null;
+  ui.billMonth = null;
+  ui.compareMonths = [];
+  ui.compareSel = [];
   renderAll();
   switchTab('home');
   toast(kind === 'sample' ? 'Sample data loaded' : 'Fresh account ready — add your first entry', kind === 'sample' ? '✨' : '🌱');
@@ -987,8 +1019,9 @@ function txRowHTML(t) {
 
 function renderTxList() {
   const list = document.getElementById('txList');
+  const key = homeMonthKey();
   const q = ui.search.trim().toLowerCase();
-  let rows = state.transactions.filter((t) => inScope(t, ui.scope));
+  let rows = state.transactions.filter((t) => t.date.startsWith(key) && inScope(t, ui.scope));
 
   if (q) {
     rows = rows.filter((t) => {
@@ -1011,19 +1044,30 @@ function renderTxList() {
 
   list.innerHTML = rows.length
     ? rows.map(txRowHTML).join('')
-    : `<li class="tx-empty">${q ? 'No matching transactions.' : 'No entries yet — add your first one.'}</li>`;
+    : `<li class="tx-empty">${q ? `No matching transactions in ${monthLabel(key)}.` : `No entries in ${monthLabel(key)}.`}</li>`;
 }
 
-function renderMiniBills() {
-  const key = monthKeyOfDate(new Date());
+function renderMiniBills(key) {
+  const cur = monthKeyOfDate(new Date());
+  const isCurrent = key === cur;
+  const isPast = key < cur;
+  const title = document.getElementById('billsMiniTitle');
+  if (title) {
+    title.textContent = isCurrent
+      ? 'Upcoming bills'
+      : isPast ? `Bills paid · ${monthShortLabel(key)}` : `Upcoming bills · ${monthShortLabel(key)}`;
+  }
   const wrap = document.getElementById('billsMini');
-  const upcoming = state.bills
-    .filter((b) => !b.paid[key])
-    .sort((a, b) => a.day - b.day)
-    .slice(0, 3);
+  const list = (isPast ? state.bills.filter((b) => b.paid[key]) : state.bills.filter((b) => !b.paid[key]))
+    .sort((a, b) => a.day - b.day);
+  const upcoming = list.slice(0, 3);
   if (!upcoming.length) {
+    if (isPast) {
+      wrap.innerHTML = `<div class="empty-note">No bill payments recorded for ${monthShortLabel(key)}.</div>`;
+      return;
+    }
     wrap.innerHTML = state.bills.length
-      ? '<div class="empty-note">All bills are paid for this month 🎉</div>'
+      ? `<div class="empty-note">${isCurrent ? 'All bills are paid for this month 🎉' : `No bills due in ${monthShortLabel(key)} 🎉`}</div>`
       : '<div class="empty-note">No bills scheduled yet — add rent, recharge or a subscription.</div>';
     return;
   }
@@ -1032,10 +1076,10 @@ function renderMiniBills() {
       <span class="tile" style="background:${getCat(b.category, 'expense').soft}">${esc(b.emoji)}</span>
       <div class="tx-mid">
         <p class="tx-note">${esc(b.name)}</p>
-        <p class="tx-sub">${dateLabel(`${key}-${pad(b.day)}`)} · Monthly</p>
+        <p class="tx-sub">${dateLabel(billDueDate(key, b.day))} · ${isPast ? 'Paid' : 'Monthly'}</p>
       </div>
       <div class="tx-right">
-        <p class="tx-amt num">${money(b.amount)}</p>
+        <p class="tx-amt num">${money(isPast ? billAmountFor(b, key) : b.amount)}</p>
         <p class="tx-date">${b.mode === undefined ? '' : modeDef(b.mode) ? esc(modeDef(b.mode).label) : ''}</p>
       </div>
     </div>`).join('');
@@ -1068,18 +1112,21 @@ function renderHome() {
   document.getElementById('bellDot').classList.toggle('on', !hasToday());
   renderScopeRow();
 
-  const key = monthKeyOfDate(new Date());
+  const key = homeMonthKey();
+  const isCurrent = key === monthKeyOfDate(new Date());
+  document.getElementById('homeMonthLabel').textContent = monthLabel(key);
   const scopedAcct = ui.scope !== 'all' ? state.accounts[ui.scope] : null;
-  document.getElementById('cfPill').textContent = scopedAcct ? scopedAcct.name : 'This month';
+  document.getElementById('cfPill').textContent = scopedAcct ? scopedAcct.name : (isCurrent ? 'This month' : monthShortLabel(key));
   const spent = aggregate(key, 'expense', ui.scope).total;
   const income = aggregate(key, 'income', ui.scope).total;
   document.getElementById('cfSpent').textContent = money(spent);
   document.getElementById('cfIncome').textContent = money(income);
   const net = income - spent;
   document.getElementById('cfNet').textContent = (net < 0 ? '-' : '+') + money(net);
+  document.getElementById('txHeading').textContent = isCurrent ? 'Recent transactions' : `Transactions · ${monthShortLabel(key)}`;
 
   renderTxList();
-  renderMiniBills();
+  renderMiniBills(key);
 }
 
 /* ============================ render: stats ============================ */
@@ -1120,6 +1167,227 @@ function renderStats() {
     monthNo: Number(key.slice(5, 7)),
     elapsed: lastData,
   });
+
+  renderComparePanel();
+}
+
+/* ============================ history + compare ============================ */
+function openMonthHistory(target) {
+  const cur = monthKeyOfDate(new Date());
+  const active = target === 'home' ? homeMonthKey() : target === 'bills' ? billMonthKey() : state.viewMonth;
+  const months = historyMonths(active);
+  const rows = months.map((k) => {
+    const spent = aggregate(k, 'expense').total;
+    const income = aggregate(k, 'income').total;
+    const isCur = k === cur;
+    return `<button class="manage-row month-row${k === active ? ' sel' : ''}" data-month="${esc(k)}">
+      <span class="tile" style="background:var(--track)">${isCur ? '📍' : '📅'}</span>
+      <span class="manage-body">
+        <span class="manage-name">${esc(monthLabel(k))}${isCur ? ' · This month' : ''}</span>
+        <span class="manage-sub">${money(spent)} spent · ${money(income)} income</span>
+      </span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>`;
+  }).join('');
+  openSheet(target === 'stats' ? 'Month history' : 'Choose a month', `<div class="manage-list">${rows}</div>
+    <p class="sheet-note">All entries are saved with their date, so previous months stay available here.</p>`);
+  sheetBody.querySelectorAll('[data-month]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const k = el.dataset.month;
+      if (target === 'home') {
+        ui.homeMonth = k === cur ? null : k;
+        ui.showAll = false;
+        closeSheet();
+        renderHome();
+      } else if (target === 'bills') {
+        ui.billMonth = k === cur ? null : k;
+        closeSheet();
+        renderBills();
+      } else {
+        state.viewMonth = k;
+        ui.selectedCat = null;
+        saveState();
+        closeSheet();
+        renderStats();
+      }
+    });
+  });
+}
+
+function defaultCompareSelection(months) {
+  const withSpend = months.filter((k) => aggregate(k, 'expense').total > 0);
+  if (withSpend.length >= 2) return withSpend.slice(0, 2);
+  return months.slice(0, 2);
+}
+
+function openComparePicker() {
+  const months = historyMonths(state.viewMonth);
+  if (months.length < 2) {
+    toast('Add entries in another month to compare', '⚠️');
+    return;
+  }
+  const valid = (ui.compareSel || []).filter((k) => months.includes(k));
+  ui.compareSel = valid.length >= 2 ? valid : defaultCompareSelection(months);
+  const cur = monthKeyOfDate(new Date());
+  const rows = months.map((k) => {
+    const on = ui.compareSel.includes(k);
+    const spent = aggregate(k, 'expense').total;
+    const count = state.transactions.filter((t) => t.type === 'expense' && t.date.startsWith(k)).length;
+    return `<button type="button" class="cmp-opt${on ? ' on' : ''}" data-cmpmonth="${esc(k)}" aria-pressed="${on}">
+      <span class="cmp-check">${on ? '✓' : ''}</span>
+      <span class="cmp-body">
+        <span class="cmp-month">${esc(monthLabel(k))}${k === cur ? ' <span class="cmp-tag">This month</span>' : ''}</span>
+        <span class="cmp-sub">${count ? `${money(spent)} spent · ${count} ${count === 1 ? 'expense' : 'expenses'}` : 'No expenses yet'}</span>
+      </span>
+    </button>`;
+  }).join('');
+  const n = ui.compareSel.length;
+  const html = `<p class="sheet-note cmp-intro">Pick two or more months. We compare spending month over month and show where it increased.</p>
+    <div class="cmp-list" id="cmpList">${rows}</div>
+    <div class="cmp-foot">
+      <span class="cmp-count" id="cmpCount">${n} ${n === 1 ? 'month' : 'months'} selected</span>
+      <button class="primary-btn" id="cmpRun"${n < 2 ? ' disabled' : ''}>${n >= 2 ? `Compare ${n} months` : 'Compare'}</button>
+    </div>`;
+  openSheet('Compare months', html);
+  const sync = () => {
+    sheetBody.querySelectorAll('[data-cmpmonth]').forEach((btn) => {
+      const on = ui.compareSel.includes(btn.dataset.cmpmonth);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      btn.querySelector('.cmp-check').textContent = on ? '✓' : '';
+    });
+    const c = ui.compareSel.length;
+    document.getElementById('cmpCount').textContent = `${c} ${c === 1 ? 'month' : 'months'} selected`;
+    const run = document.getElementById('cmpRun');
+    run.disabled = c < 2;
+    run.textContent = c >= 2 ? `Compare ${c} months` : 'Compare';
+  };
+  sheetBody.querySelectorAll('[data-cmpmonth]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.cmpmonth;
+      if (ui.compareSel.includes(k)) ui.compareSel = ui.compareSel.filter((m) => m !== k);
+      else ui.compareSel.push(k);
+      sync();
+    });
+  });
+  document.getElementById('cmpRun').addEventListener('click', () => {
+    if (ui.compareSel.length < 2) return;
+    ui.compareMonths = ui.compareSel.slice().sort();
+    closeSheet();
+    renderComparePanel();
+    const panel = document.getElementById('comparePanel');
+    if (panel && !panel.hidden) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function renderComparePanel() {
+  const panel = document.getElementById('comparePanel');
+  if (!panel) return;
+  const months = (ui.compareMonths || []).filter((k) => /^\d{4}-\d{2}$/.test(k)).sort();
+  if (months.length < 2) {
+    panel.hidden = true;
+    panel.innerHTML = '';
+    return;
+  }
+  const now = new Date();
+  const cur = monthKeyOfDate(now);
+  const stats = months.map((k) => {
+    const agg = aggregate(k, 'expense');
+    const count = state.transactions.filter((t) => t.type === 'expense' && t.date.startsWith(k)).length;
+    const dim = daysInMonth(k);
+    const elapsed = k === cur ? Math.max(1, Math.min(now.getDate(), dim)) : dim;
+    return { key: k, label: monthLabel(k), short: monthShortLabel(k), total: agg.total, rows: agg.rows, count, avg: agg.total / elapsed };
+  });
+
+  const monthCards = stats.map((s, i) => {
+    const prev = i > 0 ? stats[i - 1] : null;
+    let deltaHTML = '<span class="cmp-delta flat">First selected month</span>';
+    if (prev) {
+      const diff = s.total - prev.total;
+      const dir = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+      const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '•';
+      const pctVal = prev.total > 0 ? Math.round((diff / prev.total) * 100) : null;
+      const pct = pctVal === null ? '' : ` (${pctVal > 0 ? '+' : ''}${pctVal}%)`;
+      deltaHTML = `<span class="cmp-delta ${dir}">${arrow} ${diff === 0 ? 'Same' : `${diff > 0 ? '+' : '-'}${money(diff)}${pct}`} vs ${esc(prev.short)}</span>`;
+    }
+    return `<div class="cmp-month-card">
+      <p class="cmp-mc-name">${esc(s.label)}</p>
+      <p class="cmp-mc-total num">${money(s.total)}</p>
+      <p class="cmp-mc-sub">${s.count} ${s.count === 1 ? 'expense' : 'expenses'} · ${money(Math.round(s.avg))}/day avg</p>
+      ${deltaHTML}
+    </div>`;
+  }).join('');
+
+  const pairBlocks = [];
+  for (let i = 1; i < stats.length; i++) {
+    const prev = stats[i - 1];
+    const curS = stats[i];
+    const prevMap = new Map(prev.rows.map((r) => [r.cat, r.total]));
+    const inc = curS.rows.map((r) => {
+      const before = prevMap.get(r.cat) || 0;
+      return { ...r, before, diff: r.total - before };
+    }).filter((x) => x.diff > 0).sort((a, b) => b.diff - a.diff);
+    pairBlocks.push(`<div class="cmp-pair">
+      <p class="cmp-pair-title">${esc(curS.short)} vs ${esc(prev.short)}</p>
+      ${inc.length ? inc.map((x) => `<div class="cmp-inc-row">
+        <span class="tile" style="background:${x.soft}">${esc(x.emoji)}</span>
+        <span class="cmp-inc-body">
+          <span class="cmp-inc-name">${esc(x.label)} <span class="cmp-up">+${money(x.diff)}</span></span>
+          <span class="cmp-inc-sub">${x.before > 0 ? `${money(x.before)} → ${money(x.total)}` : `New spending · ${money(x.total)}`}</span>
+        </span>
+        <span class="cmp-inc-ic" aria-hidden="true">↑</span>
+      </div>`).join('') : '<p class="cmp-none">No category spending increased 🎉</p>'}
+    </div>`);
+  }
+
+  const cats = new Map();
+  for (const s of stats) for (const r of s.rows) if (!cats.has(r.cat)) cats.set(r.cat, r);
+  const last = stats[stats.length - 1];
+  const catRows = [...cats.values()].sort((a, b) => {
+    const av = last.rows.find((r) => r.cat === a.cat)?.total || 0;
+    const bv = last.rows.find((r) => r.cat === b.cat)?.total || 0;
+    return bv - av;
+  });
+  const breakdown = catRows.length ? `<p class="cmp-section-title">Category breakdown</p>
+    <div class="cmp-table-wrap"><table class="cmp-table">
+      <thead><tr><th>Category</th>${stats.map((s) => `<th>${esc(s.short)}</th>`).join('')}</tr></thead>
+      <tbody>${catRows.map((r) => `<tr>
+        <td><span class="cmp-cat"><span>${esc(r.emoji)}</span>${esc(r.label)}</span></td>
+        ${stats.map((s) => {
+          const v = s.rows.find((x) => x.cat === r.cat)?.total || 0;
+          return `<td class="num">${v ? money(v) : '—'}</td>`;
+        }).join('')}
+      </tr>`).join('')}
+      <tr class="cmp-total-row"><td>Total spent</td>${stats.map((s) => `<td class="num">${money(s.total)}</td>`).join('')}</tr>
+      </tbody>
+    </table></div>` : '';
+
+  const totalDiff = stats[stats.length - 1].total - stats[0].total;
+  const firstShort = stats[0].short;
+  const lastShort = stats[stats.length - 1].short;
+  const overall = totalDiff > 0
+    ? `Spending is up ${money(totalDiff)} from ${firstShort} to ${lastShort}.`
+    : totalDiff < 0
+      ? `Spending is down ${money(totalDiff)} from ${firstShort} to ${lastShort}.`
+      : `Spending is the same in ${firstShort} and ${lastShort}.`;
+  const increaseHTML = catRows.length
+    ? `<p class="cmp-section-title">Where spending increased</p>${pairBlocks.join('')}`
+    : '<p class="cmp-none">No expenses in the selected months yet.</p>';
+
+  panel.hidden = false;
+  panel.innerHTML = `<div class="compare-head">
+      <div>
+        <p class="field-label">Spending comparison</p>
+        <h2 class="compare-title">${months.length} months compared</h2>
+      </div>
+      <button class="link" id="compareChange">Change months</button>
+    </div>
+    <p class="compare-summary">${esc(overall)}</p>
+    <div class="cmp-month-grid">${monthCards}</div>
+    ${increaseHTML}
+    ${breakdown}`;
+  const change = document.getElementById('compareChange');
+  if (change) change.addEventListener('click', openComparePicker);
 }
 
 /* ============================ render: add ============================ */
@@ -1773,7 +2041,7 @@ function openSettings() {
       if (key === 'accounts') openManageAccounts();
       if (key === 'cats') openManageCats('expense');
       if (key === 'modes') openManageModes();
-      if (key === 'bills') { closeSheet(); switchTab('bills'); }
+      if (key === 'bills') { ui.billMonth = null; closeSheet(); switchTab('bills'); }
       if (key === 'data') openDataSheet();
     });
   });
@@ -2071,6 +2339,10 @@ async function restoreBackup(file) {
     finalizeState();
     saveState();
     closeSheet();
+    ui.homeMonth = null;
+    ui.billMonth = null;
+    ui.compareMonths = [];
+    ui.compareSel = [];
     renderAll();
     switchTab('home');
     toast('Backup restored', '✅');
@@ -2116,17 +2388,40 @@ function switchTab(t) {
   if (t === 'home') renderHome();
   if (t === 'stats') renderStats();
   if (t === 'add') renderAdd();
-  if (t === 'bills') { ui.billMonth = null; renderBills(); }
+  if (t === 'bills') renderBills();
   if (t === 'accounts') renderAccounts();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-tabs.forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+tabs.forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.tab === 'home') ui.homeMonth = null;
+  if (b.dataset.tab === 'bills') ui.billMonth = null;
+  switchTab(b.dataset.tab);
+}));
 document.querySelectorAll('[data-tab]').forEach((el) => {
-  if (!el.classList.contains('tab')) el.addEventListener('click', () => switchTab(el.dataset.tab));
+  if (el.classList.contains('tab')) return;
+  el.addEventListener('click', () => {
+    if (el.id === 'billsMiniViewAll') {
+      const k = homeMonthKey();
+      ui.billMonth = k === monthKeyOfDate(new Date()) ? null : k;
+    }
+    switchTab(el.dataset.tab);
+  });
 });
 
 /* ============================ home events ============================ */
+document.getElementById('homePrev').addEventListener('click', () => {
+  ui.homeMonth = shiftMonth(homeMonthKey(), -1);
+  ui.showAll = false;
+  renderHome();
+});
+document.getElementById('homeNext').addEventListener('click', () => {
+  ui.homeMonth = shiftMonth(homeMonthKey(), 1);
+  ui.showAll = false;
+  renderHome();
+});
+document.getElementById('homeMonthLabel').addEventListener('click', () => openMonthHistory('home'));
+
 document.querySelectorAll('[data-quick]').forEach((b) => {
   b.addEventListener('click', () => {
     const prevType = ui.type;
@@ -2209,6 +2504,9 @@ document.querySelectorAll('#statsSeg .seg-btn').forEach((b) => {
     renderStats();
   });
 });
+document.getElementById('monthLabel').addEventListener('click', () => openMonthHistory('stats'));
+document.getElementById('openHistoryBtn').addEventListener('click', () => openMonthHistory('stats'));
+document.getElementById('openCompareBtn').addEventListener('click', openComparePicker);
 
 /* ============================ add events ============================ */
 document.querySelectorAll('#typeSeg .seg-btn').forEach((b) => {
@@ -2289,6 +2587,7 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   document.getElementById('amount').value = '';
   document.getElementById('note').value = '';
   ui.tags = [];
+  ui.homeMonth = null;
   renderAll();
   switchTab('home');
 });
@@ -2308,6 +2607,7 @@ document.getElementById('billNext').addEventListener('click', () => {
   ui.billMonth = shiftMonth(billMonthKey(), 1);
   renderBills();
 });
+document.getElementById('billMonthLabel').addEventListener('click', () => openMonthHistory('bills'));
 document.getElementById('billSearch').addEventListener('input', (e) => {
   ui.billQuery = e.target.value;
   renderBills();
@@ -2461,6 +2761,8 @@ async function enterAccount(user) {
     state.viewMonth = state.viewMonth || monthKeyOfDate(new Date());
     finalizeState();
     persistLocal();
+    ui.homeMonth = null;
+    ui.billMonth = null;
     renderAll();
     switchTab('home');
     closeGate();
