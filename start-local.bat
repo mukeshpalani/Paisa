@@ -12,5 +12,5 @@ if errorlevel 1 (
 
 start "Paisa local server" cmd /k python -m http.server 8000 --bind 127.0.0.1
 timeout /t 2 /nobreak >nul
-start "" http://127.0.0.1:8000/
+start "" http://localhost:8000/
 exit /b 0
