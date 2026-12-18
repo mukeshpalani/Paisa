@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#f6f6f4" />
   <title>Paisa — your money, clearly</title>
-  <meta name="description" content="Paisa is a simple, private money tracker for India — expenses, income, accounts, bills and monthly insights in rupees." />
+  <meta name="description" content="Paisa is a simple, private money tracker for India — expenses, income, accounts and bills in rupees." />
   <meta property="og:title" content="Paisa — your money, clearly" />
   <meta property="og:description" content="Track spending, income, accounts and bills in ₹. Private, fast, and installable." />
   <meta property="og:type" content="website" />
@@ -114,15 +114,6 @@
         </button>
       </div>
 
-      <button class="card insight-card" id="homeInsight">
-        <span class="tile t-orange" id="homeInsightEmoji">✂️</span>
-        <span class="insight-body">
-          <span class="insight-kicker">Smart insight</span>
-          <span class="insight-title" id="homeInsightTitle"></span>
-          <span class="insight-text" id="homeInsightText"></span>
-        </span>
-      </button>
-
       <section class="block">
         <div class="sec-head">
           <h2>Recent transactions</h2>
@@ -174,11 +165,6 @@
           <div class="chart-box" id="barChart"></div>
         </section>
       </div>
-
-      <section class="block">
-        <div class="sec-head"><h2>Smart insights</h2></div>
-        <div class="insights" id="insights"></div>
-      </section>
     </section>
 
     <!-- ================= ADD ================= -->
@@ -244,12 +230,13 @@
       </div>
 
       <div class="card details-card">
-        <p class="field-label">Other details</p>
+        <p class="field-label">Details <span class="field-optional">optional</span></p>
         <input id="note" placeholder="e.g. Zomato order" maxlength="80" autocomplete="off" />
-        <div class="tags-block">
-          <span class="field-label tags-label">Tags</span>
+        <div class="tags-block" id="tagsBlock">
+          <span class="field-label tags-label">Tags <span class="field-optional">optional</span></span>
+          <span class="tags-hint" id="tagsHint"></span>
           <div class="tag-wrap" id="tagWrap"></div>
-          <input id="tagInput" placeholder="Add a tag and press Enter" maxlength="20" autocomplete="off" />
+          <input id="tagInput" placeholder="Add your own tag and press Enter" maxlength="20" autocomplete="off" />
         </div>
       </div>
 
@@ -259,6 +246,12 @@
     <!-- ================= BILLS ================= -->
     <section class="view" id="view-bills">
       <div class="view-head"><h1 class="view-title">Scheduled bills</h1><button class="soft-btn" id="addBillBtn">+ Add bill</button></div>
+      <div class="month-pill" id="billMonthPill">
+        <button id="billPrev" aria-label="Previous month">‹</button>
+        <span id="billMonthLabel">December 2026</span>
+        <button id="billNext" aria-label="Next month">›</button>
+      </div>
+      <p class="bills-caption">Bills repeat every month. Edit the amount once to update this and upcoming months; delete a bill to stop it.</p>
       <div class="seg" id="billSeg">
         <button class="seg-btn active" data-status="upcoming">Upcoming</button>
         <button class="seg-btn" data-status="completed">Completed</button>

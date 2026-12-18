@@ -47,7 +47,44 @@ const CAT_PALETTE = [
   { color: '#8E8E97', soft: '#F0F0F3' },
 ];
 
-const QUICK_TAGS = ['zomato', 'swiggy', 'vacation', 'amazon', 'business'];
+/* Note hints and quick tags follow the category picked on the Add screen. */
+const CAT_HINTS = {
+  expense: {
+    food:          { note: 'e.g. Zomato, Swiggy or dinner', tags: ['zomato', 'swiggy', 'restaurant', 'cafe'] },
+    groceries:     { note: 'e.g. DMart, Big Basket, vegetables', tags: ['dmart', 'bigbasket', 'vegetables'] },
+    shopping:      { note: 'e.g. Amazon, Myntra order', tags: ['amazon', 'myntra', 'flipkart'] },
+    bills:         { note: 'e.g. Electricity, Broadband', tags: ['electricity', 'broadband', 'recharge', 'dth'] },
+    travel:        { note: 'e.g. Auto, bus, flight or hotel', tags: ['cab', 'train', 'flight', 'hotel'] },
+    entertainment: { note: 'e.g. Netflix, movie tickets', tags: ['netflix', 'prime', 'movie', 'spotify'] },
+    fuel:          { note: 'e.g. Petrol or diesel', tags: ['petrol', 'diesel', 'ev'] },
+    health:        { note: 'e.g. Doctor, medicines', tags: ['doctor', 'medicines', 'lab'] },
+    rent:          { note: 'e.g. Monthly rent', tags: ['monthly', 'maintenance'] },
+    education:     { note: 'e.g. Course, books, fees', tags: ['course', 'books', 'fees'] },
+    other:         { note: 'e.g. Gift, donation, misc', tags: ['gift', 'donation', 'misc'] },
+  },
+  income: {
+    salary:    { note: 'e.g. Monthly salary', tags: ['monthly', 'bonus', 'incentive'] },
+    freelance: { note: 'e.g. Project payment', tags: ['project', 'client', 'invoice'] },
+    interest:  { note: 'e.g. FD or savings interest', tags: ['fd', 'savings', 'dividend'] },
+    gift:      { note: 'e.g. Birthday or festival gift', tags: ['birthday', 'festival', 'family'] },
+  },
+};
+
+function categoryHints(type, key) {
+  if (type === 'transfer') return { note: 'e.g. Moving to savings', tags: [] };
+  const kind = type === 'income' ? 'income' : 'expense';
+  if (CAT_HINTS[kind][key]) return CAT_HINTS[kind][key];
+  return kind === 'income'
+    ? { note: 'e.g. What was this income for?', tags: ['extra', 'sidework', 'bonus'] }
+    : { note: 'e.g. What was this for?', tags: ['essential', 'personal', 'work'] };
+}
+
+function pruneAddTags(prevType, prevCat, nextType, nextCat) {
+  const prev = categoryHints(prevType, prevCat).tags;
+  const next = categoryHints(nextType, nextCat).tags;
+  ui.tags = ui.tags.filter((t) => !prev.includes(t) || next.includes(t));
+}
+
 const LS_KEY = 'paisa.v1';
 
 /* ============================ utils ============================ */
@@ -190,7 +227,7 @@ function freshAccounts() {
 
 function defaultBills(prevKey) {
   const paid = {};
-  const mk = (id, name, amount, day, category, emoji, mode) => ({ id, name, amount, day, category, emoji, mode, paid: { ...paid } });
+  const mk = (id, name, amount, day, category, emoji, mode) => ({ id, name, amount, day, category, emoji, mode, paid: { ...paid }, paidAmt: {} });
   const list = [
     mk('b1', 'Monthly rent', 18000, 10, 'rent', '🏠', 'hdfc'),
     mk('b2', 'Broadband', 1499, 13, 'bills', '📡', 'icici'),
@@ -389,6 +426,14 @@ function normalizeState(p) {
           if (/^\d{4}-\d{2}$/.test(mk) && val === true) paid[mk] = true;
         }
       }
+      const paidAmt = {};
+      if (b.paidAmt && typeof b.paidAmt === 'object') {
+        for (const [mk, val] of Object.entries(b.paidAmt)) {
+          if (/^\d{4}-\d{2}$/.test(mk) && Number.isFinite(Number(val)) && Number(val) > 0) {
+            paidAmt[mk] = Math.round(Number(val) * 100) / 100;
+          }
+        }
+      }
       bills.push({
         id: isSafeKey(b.id) ? b.id : 'b' + uid(),
         name: asText(b.name, 30).trim() || 'Scheduled bill',
@@ -398,6 +443,7 @@ function normalizeState(p) {
         emoji: cleanEmoji(b.emoji, cats.expense[category].emoji),
         mode: isSafeKey(b.mode) && modes[b.mode] ? b.mode : fallbackMode,
         paid,
+        paidAmt,
       });
     }
   }
@@ -530,6 +576,7 @@ const ui = {
   scope: 'all',
   billStatus: 'upcoming',
   billQuery: '',
+  billMonth: null,
   addMonth: null,
   creditView: 'available',
   tab: 'home',
@@ -738,60 +785,6 @@ function availableCredit() {
     if (a.kind === 'card') sum += accountBalance(a.id);
   }
   return sum;
-}
-
-/* ============================ insights ============================ */
-function getInsights(key, scope) {
-  const agg = aggregate(key, 'expense', scope);
-  const prev = aggregate(shiftMonth(key, -1), 'expense', scope);
-  const out = [];
-  const isCurrent = key === monthKeyOfDate(new Date());
-  const elapsed = isCurrent ? new Date().getDate() : daysInMonth(key);
-  const dim = daysInMonth(key);
-  const total = agg.total;
-
-  const top = agg.rows[0];
-  if (top && total > 0) {
-    const pct = Math.round((top.total / total) * 100);
-    const cut = Math.round(top.total * 0.15);
-    out.push({
-      emoji: '✂️', tone: 't-orange',
-      title: `Trim ${top.label}`,
-      text: `${money2(top.total)} went to ${top.label} — ${pct}% of spending. Cutting 15% frees ${money(cut)}.`,
-    });
-  }
-
-  const pace = state.budget / dim;
-  const avg = total / Math.max(1, elapsed);
-  if (total > 0 && top) {
-    if (avg > pace) {
-      out.push({
-        emoji: '📈', tone: 't-red',
-        title: 'Above your budget pace',
-        text: `You're spending ${money(Math.round(avg))}/day — ${money(Math.round(avg - pace))} above your ${money(Math.round(pace))} pace. ${top.label} is worth watching.`,
-      });
-    } else {
-      out.push({
-        emoji: '🎯', tone: 't-green',
-        title: 'On pace with your budget',
-        text: `${money(Math.round(avg))}/day keeps you under your ${money(Math.round(pace))} budget pace. Keep it going.`,
-      });
-    }
-  }
-
-  const rise = agg.rows
-    .map((r) => ({ r, prevVal: prev.rows.find((p) => p.cat === r.cat) ? prev.rows.find((p) => p.cat === r.cat).total : 0 }))
-    .filter((x) => x.prevVal > 0 && x.r.total > x.prevVal)
-    .sort((a, b) => (b.r.total - b.prevVal) - (a.r.total - a.prevVal))[0];
-  if (rise) {
-    out.push({
-      emoji: '👀', tone: 't-blue',
-      title: `Watch ${rise.r.label}`,
-      text: `${money(rise.r.total - rise.prevVal)} more than last month. A small cap now keeps it in check.`,
-    });
-  }
-
-  return out.slice(0, 3);
 }
 
 /* ============================ charts ============================ */
@@ -1085,19 +1078,6 @@ function renderHome() {
   const net = income - spent;
   document.getElementById('cfNet').textContent = (net < 0 ? '-' : '+') + money(net);
 
-  const insights = getInsights(key, ui.scope);
-  const hero = insights[0];
-  const card = document.getElementById('homeInsight');
-  if (hero) {
-    card.hidden = false;
-    document.getElementById('homeInsightEmoji').textContent = hero.emoji;
-    document.getElementById('homeInsightEmoji').className = 'tile ' + hero.tone;
-    document.getElementById('homeInsightTitle').textContent = hero.title;
-    document.getElementById('homeInsightText').textContent = hero.text;
-  } else {
-    card.hidden = true;
-  }
-
   renderTxList();
   renderMiniBills();
 }
@@ -1140,19 +1120,6 @@ function renderStats() {
     monthNo: Number(key.slice(5, 7)),
     elapsed: lastData,
   });
-
-  const insights = getInsights(key);
-  const box = document.getElementById('insights');
-  box.innerHTML = insights.length
-    ? insights.map((ins, i) => `
-      <div class="insight-item" style="animation-delay:${i * 60}ms">
-        <span class="tile ${ins.tone}">${ins.emoji}</span>
-        <div>
-          <h3>${esc(ins.title)}</h3>
-          <p>${esc(ins.text)}</p>
-        </div>
-      </div>`).join('')
-    : '<div class="empty-note" style="background:#fff;border-radius:16px;border:1px solid var(--line)">Add a few transactions to unlock insights.</div>';
 }
 
 /* ============================ render: add ============================ */
@@ -1188,12 +1155,23 @@ function renderAdd() {
   document.getElementById('fromVal').textContent = fromA.name || 'Select account';
   document.getElementById('toVal').textContent = toA.name || 'Select account';
 
+  const noteInput = document.getElementById('note');
+  const tagsBlock = document.getElementById('tagsBlock');
+  const tagsHint = document.getElementById('tagsHint');
+  const hints = categoryHints(ui.type, ui.category);
+  noteInput.placeholder = isTransfer ? 'e.g. Moving to savings' : hints.note;
+  tagsBlock.hidden = isTransfer;
+  if (!isTransfer && tagsHint) {
+    tagsHint.textContent = `Suggested for ${getCat(ui.category, ui.type).label}`;
+  }
+
   renderTags();
 }
 
 function renderTags() {
   const wrap = document.getElementById('tagWrap');
-  const all = Array.from(new Set([...QUICK_TAGS, ...ui.tags]));
+  const quick = categoryHints(ui.type, ui.category).tags;
+  const all = Array.from(new Set([...quick, ...ui.tags]));
   wrap.innerHTML = all.map((tag) => {
     const on = ui.tags.includes(tag);
     return `<button class="tag ${on ? 'on' : ''}" data-tag="${esc(tag)}">${on ? '✓ ' : ''}${esc(tag)}${on ? ' <span style="opacity:.6">×</span>' : ''}</button>`;
@@ -1202,7 +1180,7 @@ function renderTags() {
     el.addEventListener('click', () => {
       const tag = el.dataset.tag;
       if (ui.tags.includes(tag)) ui.tags = ui.tags.filter((t) => t !== tag);
-      else ui.tags.push(tag);
+      else if (ui.tags.length < 10) ui.tags.push(tag);
       renderTags();
     });
   });
@@ -1213,12 +1191,28 @@ function billDueDate(key, day) {
   return `${key}-${pad(Math.min(day, daysInMonth(key)))}`;
 }
 
+function billMonthKey() {
+  const cur = monthKeyOfDate(new Date());
+  return ui.billMonth && /^\d{4}-\d{2}$/.test(ui.billMonth) ? ui.billMonth : cur;
+}
+
+function billAmountFor(bill, key) {
+  if (bill.paid[key] && bill.paidAmt && Number.isFinite(Number(bill.paidAmt[key])) && Number(bill.paidAmt[key]) > 0) {
+    return Number(bill.paidAmt[key]);
+  }
+  return bill.amount;
+}
+
 function renderBills() {
-  const key = monthKeyOfDate(new Date());
+  const currentKey = monthKeyOfDate(new Date());
+  const key = billMonthKey();
+  const isCurrentMonth = key === currentKey;
   const completed = ui.billStatus === 'completed';
   document.querySelectorAll('#billSeg .seg-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.status === ui.billStatus);
   });
+  const monthLabelEl = document.getElementById('billMonthLabel');
+  if (monthLabelEl) monthLabelEl.textContent = monthLabel(key);
 
   const today = new Date().getDate();
   let bills = state.bills.filter((b) => (completed ? !!b.paid[key] : !b.paid[key]));
@@ -1231,14 +1225,18 @@ function renderBills() {
   }
   bills.sort((a, b) => a.day - b.day);
 
-  const sum = bills.reduce((s, b) => s + b.amount, 0);
-  document.getElementById('billsSumLabel').textContent = completed ? 'Paid this month' : 'Due this month';
+  const sum = bills.reduce((s, b) => s + billAmountFor(b, key), 0);
+  document.getElementById('billsSumLabel').textContent = completed
+    ? (isCurrentMonth ? 'Paid this month' : `Paid · ${monthLabel(key)}`)
+    : (isCurrentMonth ? 'Due this month' : `Due · ${monthLabel(key)}`);
   document.getElementById('billsSum').textContent = money(sum);
 
   const listEl = document.getElementById('billsList');
   listEl.innerHTML = bills.length
     ? bills.map((b) => {
-      const overdue = !completed && b.day < today;
+      const overdue = !completed && (key < currentKey || (isCurrentMonth && b.day < today));
+      const paidAmt = billAmountFor(b, key);
+      const rateNote = b.paid[key] && paidAmt !== b.amount ? ` · Next ${money(b.amount)}` : '';
       const checkSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>';
       return `
       <div class="bill-row">
@@ -1246,10 +1244,10 @@ function renderBills() {
           <span class="tile" style="background:${getCat(b.category, 'expense').soft}">${esc(b.emoji)}</span>
           <span class="bill-mid">
             <span class="bill-name">${esc(b.name)}</span>
-            <span class="bill-sub">${overdue ? '<b class="flag-red">Overdue</b> · ' : ''}${completed ? 'Paid · ' : ''}Monthly</span>
+            <span class="bill-sub">${overdue ? '<b class="flag-red">Overdue</b> · ' : ''}${completed ? 'Paid' : 'Monthly'}${rateNote}</span>
           </span>
           <span class="bill-right">
-            <span class="bill-amt num">${money(b.amount)}</span>
+            <span class="bill-amt num">${money(paidAmt)}</span>
             <span class="bill-date">${dateLabel(billDueDate(key, b.day))}</span>
           </span>
         </button>
@@ -1258,17 +1256,23 @@ function renderBills() {
           : `<button class="pay-btn" data-pay="${esc(b.id)}" aria-label="Mark paid" title="Mark as paid">${checkSvg}</button>`}
       </div>`;
     }).join('')
-    : `<div class="empty-note">${q ? 'No matching bills.' : completed ? 'Nothing paid yet this month.' : 'No upcoming bills 🎉'}</div>`;
+    : `<div class="empty-note">${q ? 'No matching bills.' : completed
+      ? (isCurrentMonth ? 'Nothing paid yet this month.' : `Nothing paid in ${monthLabel(key)}.`)
+      : (isCurrentMonth ? 'No upcoming bills 🎉' : `No upcoming bills in ${monthLabel(key)}.`)}</div>`;
 }
 
 function markBillPaid(id) {
   const bill = state.bills.find((b) => b.id === id);
   if (!bill) return;
-  const key = monthKeyOfDate(new Date());
+  const currentKey = monthKeyOfDate(new Date());
+  const key = billMonthKey();
   if (bill.paid[key]) return;
   bill.paid[key] = true;
+  if (!bill.paidAmt || typeof bill.paidAmt !== 'object') bill.paidAmt = {};
+  bill.paidAmt[key] = bill.amount;
   const due = billDueDate(key, bill.day);
   const today = todayKey();
+  const txDate = key > currentKey ? due : (due > today ? today : due);
   state.transactions.push({
     id: uid(),
     type: 'expense',
@@ -1276,7 +1280,7 @@ function markBillPaid(id) {
     category: bill.category,
     mode: bill.mode || 'cash',
     note: bill.name,
-    date: due > today ? today : due,
+    date: txDate,
     time: '09:00',
     tags: ['bill'],
   });
@@ -1387,21 +1391,66 @@ function kindLabel(kind) {
   return kind === 'card' ? 'Credit card' : kind === 'wallet' ? 'Wallet / UPI' : kind === 'cash' ? 'Cash' : 'Bank account';
 }
 
+function createCategory(type, label, emoji) {
+  const palette = CAT_PALETTE[Object.keys(state.cats[type]).length % CAT_PALETTE.length];
+  const newKey = 'c' + uid();
+  state.cats[type][newKey] = { label, emoji, color: palette.color, soft: palette.soft };
+  applyCatalogs();
+  return newKey;
+}
+
 function openCategoryPicker() {
-  const defs = ui.type === 'income' ? ICATS : CATS;
+  const type = ui.type === 'income' ? 'income' : 'expense';
+  const defs = type === 'income' ? ICATS : CATS;
   const html = `<div class="sheet-grid">${Object.entries(defs).map(([k, d]) => `
     <button class="opt ${ui.category === k ? 'sel' : ''}" data-cat="${esc(k)}">
       <span class="tile" style="background:${d.soft}">${esc(d.emoji)}</span>
       <span class="opt-name">${esc(d.label)}</span>
-    </button>`).join('')}</div>`;
-  openSheet(ui.type === 'income' ? 'Income category' : 'Category', html);
+    </button>`).join('')}</div>
+    <button class="ghost-btn new-cat-btn" id="newCatFromPicker">+ Add new ${type === 'income' ? 'income' : 'expense'} category</button>`;
+  openSheet(type === 'income' ? 'Income category' : 'Expense category', html);
   sheetBody.querySelectorAll('[data-cat]').forEach((el) => {
     el.addEventListener('click', () => {
+      const prevType = ui.type;
+      const prevCat = ui.category;
       ui.category = el.dataset.cat;
+      pruneAddTags(prevType, prevCat, ui.type, ui.category);
       closeSheet();
       renderAdd();
     });
   });
+  document.getElementById('newCatFromPicker').addEventListener('click', () => openQuickCatForm(type));
+}
+
+function openQuickCatForm(type) {
+  const html = `<form class="sheet-form" id="quickCatForm">
+    <label>Category name<input id="quickCatName" required maxlength="40" autocomplete="off" placeholder="e.g. Subscriptions" /></label>
+    <label>Emoji<input id="quickCatEmoji" maxlength="8" autocomplete="off" value="✨" placeholder="✨" /></label>
+    <button class="primary-btn" type="submit">Add category</button>
+  </form>
+  <button class="ghost-btn" id="quickCatBack" style="margin-top:10px">Back to categories</button>`;
+  openSheet(type === 'income' ? 'New income category' : 'New expense category', html);
+  const nameInput = document.getElementById('quickCatName');
+  nameInput.focus();
+  document.getElementById('quickCatForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = asText(nameInput.value.trim(), 40);
+    if (!label) return;
+    const emoji = cleanEmoji(document.getElementById('quickCatEmoji').value, '✨');
+    const prevType = ui.type;
+    const prevCat = ui.category;
+    const key = createCategory(type, label, emoji);
+    if (ui.type === type) {
+      ui.category = key;
+      pruneAddTags(prevType, prevCat, ui.type, ui.category);
+    }
+    finalizeState();
+    saveState();
+    renderAll();
+    closeSheet();
+    toast(`Category "${label}" added`, emoji);
+  });
+  document.getElementById('quickCatBack').addEventListener('click', openCategoryPicker);
 }
 
 function openModePicker() {
@@ -1573,7 +1622,8 @@ function openBillForm(id) {
     </label>
     <button class="primary-btn" type="submit">${bill ? 'Save changes' : 'Add bill'}</button>
   </form>
-  ${bill ? '<button class="danger-link" id="billDelete">Delete bill</button>' : ''}`;
+  ${bill ? '<button class="danger-link" id="billDelete">Delete bill</button>' : ''}
+  <p class="sheet-note">${bill ? 'Amount changes apply to upcoming months. Months already paid keep the amount you paid.' : 'This bill repeats every month until you delete it.'}</p>`;
   openSheet(bill ? 'Edit scheduled bill' : 'Add scheduled bill', html);
 
   document.getElementById('billForm').addEventListener('submit', (e) => {
@@ -1590,10 +1640,10 @@ function openBillForm(id) {
     const emoji = getCat(category, 'expense').emoji;
     if (bill) {
       Object.assign(bill, { name, amount, day: dayVal, category, emoji, mode });
-      toast('Bill updated', '✅');
+      toast('Bill updated — new amount applies to upcoming months', '✅');
     } else {
-      state.bills.push({ id: 'b' + uid(), name, amount, day: dayVal, category, emoji, mode, paid: {} });
-      toast(`Added ${name}`, emoji);
+      state.bills.push({ id: 'b' + uid(), name, amount, day: dayVal, category, emoji, mode, paid: {}, paidAmt: {} });
+      toast(`Added ${name} — repeats monthly`, emoji);
     }
     saveState();
     renderAll();
@@ -1607,7 +1657,7 @@ function openBillForm(id) {
       saveState();
       renderAll();
       closeSheet();
-      toast('Bill deleted', '🗑️');
+      toast('Bill deleted — it will not repeat', '🗑️');
     });
   }
 }
@@ -1748,7 +1798,7 @@ function openProfile() {
     <button class="primary-btn" type="submit">Save changes</button>
   </form>
   <button class="ghost-btn" id="startOverBtn" style="margin-top:12px">Start over with fresh or sample data</button>
-  <p class="sheet-note">Your budget is used for the pace insight on the Home screen.</p>`;
+  <p class="sheet-note">Your name is shown on the Home screen. Your monthly budget is saved with your profile.</p>`;
   openSheet('Profile & budget', html);
 
   document.getElementById('profileForm').addEventListener('submit', (e) => {
@@ -1844,10 +1894,12 @@ function openCatForm(type, key) {
       state.cats[type][key] = { ...state.cats[type][key], label, emoji };
       toast('Category updated', '✅');
     } else {
-      const palette = CAT_PALETTE[Object.keys(state.cats[type]).length % CAT_PALETTE.length];
-      const newKey = 'c' + uid();
-      state.cats[type][newKey] = { label, emoji, color: palette.color, soft: palette.soft };
-      if (ui.type === type && !existing) ui.category = newKey;
+      const newKey = createCategory(type, label, emoji);
+      if (ui.type === type && !existing) {
+        const prevCat = ui.category;
+        ui.category = newKey;
+        pruneAddTags(ui.type, prevCat, ui.type, newKey);
+      }
       toast('Category added', emoji);
     }
     applyCatalogs();
@@ -2064,7 +2116,7 @@ function switchTab(t) {
   if (t === 'home') renderHome();
   if (t === 'stats') renderStats();
   if (t === 'add') renderAdd();
-  if (t === 'bills') renderBills();
+  if (t === 'bills') { ui.billMonth = null; renderBills(); }
   if (t === 'accounts') renderAccounts();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -2077,8 +2129,11 @@ document.querySelectorAll('[data-tab]').forEach((el) => {
 /* ============================ home events ============================ */
 document.querySelectorAll('[data-quick]').forEach((b) => {
   b.addEventListener('click', () => {
+    const prevType = ui.type;
+    const prevCat = ui.category;
     ui.type = b.dataset.quick;
     ui.category = ui.type === 'income' ? 'salary' : 'food';
+    pruneAddTags(prevType, prevCat, ui.type, ui.category);
     switchTab('add');
   });
 });
@@ -2158,9 +2213,12 @@ document.querySelectorAll('#statsSeg .seg-btn').forEach((b) => {
 /* ============================ add events ============================ */
 document.querySelectorAll('#typeSeg .seg-btn').forEach((b) => {
   b.addEventListener('click', () => {
+    const prevType = ui.type;
+    const prevCat = ui.category;
     ui.type = b.dataset.type;
     const defs = ui.type === 'income' ? ICATS : CATS;
     if (!defs[ui.category]) ui.category = Object.keys(defs)[0] || (ui.type === 'income' ? 'salary' : 'other');
+    pruneAddTags(prevType, prevCat, ui.type, ui.category);
     renderAdd();
   });
 });
@@ -2241,6 +2299,14 @@ document.querySelectorAll('#billSeg .seg-btn').forEach((b) => {
     ui.billStatus = b.dataset.status;
     renderBills();
   });
+});
+document.getElementById('billPrev').addEventListener('click', () => {
+  ui.billMonth = shiftMonth(billMonthKey(), -1);
+  renderBills();
+});
+document.getElementById('billNext').addEventListener('click', () => {
+  ui.billMonth = shiftMonth(billMonthKey(), 1);
+  renderBills();
 });
 document.getElementById('billSearch').addEventListener('input', (e) => {
   ui.billQuery = e.target.value;

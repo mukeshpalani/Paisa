@@ -1,6 +1,6 @@
 # paisa.
 
-A small, private money tracker for India. Expenses, income, accounts, scheduled bills and monthly insights in rupees.
+A small, private money tracker for India. Expenses, income, accounts, scheduled bills and categories in rupees.
 
 Plain HTML, CSS and JavaScript — no build step, no dependencies, no backend.
 
@@ -81,11 +81,11 @@ A local server makes the app installable and lets the service worker cache it of
    python -m http.server 8000 --bind 127.0.0.1
    ```
 
-2. Open <http://127.0.0.1:8000/>.
+2. Open <http://localhost:8000/>.
 
 Stop the server with `Ctrl+C` (or close its console window).
 
-> `file://` and `http://127.0.0.1:8000` are different origins. Data saved in one is **not** visible in the other. If you need to move, export a backup first.
+> `file://` and `http://localhost:8000` are different origins. Data saved in one is **not** visible in the other. If you need to move, export a backup first. Use `localhost` rather than `127.0.0.1` so Google sign-in works.
 
 ## Where your data lives
 
@@ -105,10 +105,10 @@ Without sign-in (or when Firestore is unreachable) the app still works from the 
 
 ## Edit and delete anything
 
-- **Transactions** — tap an entry on Home to edit it. The editor has a delete button (tap twice to confirm).
+- **Transactions** — tap an entry on Home to edit it. The editor has a delete button (tap twice to confirm). On the Add screen, details and quick tags follow the category you pick; you can also add your own tags.
 - **Accounts** — Accounts tab → tap an account (or Settings → Accounts) to rename it, change its opening balance / credit limit, or delete it.
-- **Bills** — Bills tab → tap a bill to edit or delete it. The check button marks it paid and creates an expense.
-- **Categories** — Settings → Categories. Rename, change the emoji, add your own, or delete unused ones.
+- **Bills** — Bills tab → tap a bill to edit or delete it. Bills repeat every month; change the amount once and it applies to upcoming months (months already paid keep the amount you paid). Deleting a bill stops it from repeating. The check button marks a month paid and creates an expense.
+- **Categories** — Add screen → category picker → **+ Add new expense/income category**, or Settings → Categories. Rename, change the emoji, add your own, or delete unused ones.
 - **Payment modes** — Settings → Payment modes. Add UPI apps, link them to accounts, rename or delete them.
 - **Profile and budget** — Settings → Profile & budget.
 - **Start over** — Settings → Profile & budget or Backup & data.
