@@ -14,3 +14,11 @@ _mobile-test.html
 _test.html
 _shot.html
 _shot2.html
+
+# Android build output and signing material
+android/.gradle/
+android/build/
+android/app/build/
+android/keystore/
+android/keystore.properties
+android/local.properties

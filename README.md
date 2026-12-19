@@ -2,7 +2,7 @@
 
 A small, private money tracker for India. Expenses, income, accounts, scheduled bills, month history and category comparisons in rupees.
 
-Plain HTML, CSS and JavaScript — no build step, no dependencies, no backend.
+Plain HTML, CSS and JavaScript — no build step, no dependencies, no backend. An optional Android app wrapper lives in `android/` (see [Install as an app](#install-as-an-app)).
 
 ## Sign in with Google
 
@@ -126,11 +126,33 @@ Accounts, categories and payment modes that are already used by an entry are pro
 
 ## Install as an app
 
-- **Android / Chrome** — open the site, ⋮ menu → **Install app**.
+Paisa is a Progressive Web App, plus there is a sideloadable Android APK.
+
+- **Install button** — open the site in Chrome on Android. When Chrome offers installation, an **Install** pill appears in the top bar. Tap it to install with one tap. You can also open **Settings → Install app** at any time for the install button / Chrome instructions and the APK link.
+- **Android / Chrome menu** — ⋮ menu → **Install app** (or **Add to Home screen**).
+- **Android APK** — download <https://mukeshpalani.github.io/Paisa/download/paisa.apk> on your phone and open it to install. Allow installs from your browser if Android asks. It opens Paisa in a Trusted Web Activity (Chrome under the hood), so Google sign-in works normally.
 - **iPhone / Safari** — Share → **Add to Home Screen**.
 - **Windows / Chrome or Edge** — install icon in the address bar.
 
-The service worker only runs over HTTPS or localhost, not when opening the file directly.
+The service worker only runs over HTTPS or localhost, not when opening the file directly. After an update is deployed, Paisa shows a "New version ready — Refresh" toast.
+
+### Full-screen APK and the helper site
+
+A Trusted Web Activity only hides Chrome's address bar when Android can verify the app against the site. That needs `https://mukeshpalani.github.io/.well-known/assetlinks.json` at the **domain root**, which is why the two files in `helper-site/` belong in a separate public repo named `mukeshpalani.github.io` (see `helper-site/README.md` for steps). Without that repo the APK still works but shows a slim Chrome bar; the PWA install from Chrome is full-screen regardless.
+
+### Rebuilding the APK
+
+Requirements: Android Studio (for its JDK) and the Android SDK. From the repo root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build-apk.ps1
+```
+
+The script finds the Android Studio JDK and SDK, creates `android/local.properties` if needed, builds a signed release APK, and copies it to `download/paisa.apk`.
+
+- The signing key is created once at `android/keystore/paisa-release.jks` with its passwords in `android/keystore.properties`. Both are gitignored — **back them up and never commit them**. Updates must be signed with the same key, so keep them safe.
+- The APK's package name is `com.mukeshpalani.paisa`; the SHA-256 fingerprint used by `helper-site/.well-known/assetlinks.json` is in the key details (`keytool -list -v -keystore android/keystore/paisa-release.jks -alias paisa`).
+- Version code/name live in `android/app/build.gradle` (currently `1` / `1.0.0`). Bump them before shipping an update.
 
 ## Project files
 
@@ -140,10 +162,15 @@ styles.css            design system and responsive layout
 app.js                state, calculations, charts, editors
 cloud.js              Google sign-in and per-user Firestore storage
 firestore.rules       security rules to paste into the Firebase console
-manifest.webmanifest  installable app metadata
+manifest.webmanifest  installable app metadata, shortcuts and screenshots
 sw.js                 offline cache
 icons/                app icons
 fonts/                self-hosted Plus Jakarta Sans
+screenshots/          README and PWA install screenshots
+android/              Android Trusted Web Activity wrapper (Gradle project)
+build-apk.ps1         one-command signed APK builder
+download/paisa.apk    latest built APK served by the site
+helper-site/          files for the mukeshpalani.github.io asset-links repo
 ```
 
 ## Known limits

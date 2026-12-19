@@ -1,0 +1,69 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace 'com.mukeshpalani.paisa'
+    compileSdk 36
+
+    buildFeatures {
+        resValues true
+    }
+
+    defaultConfig {
+        applicationId 'com.mukeshpalani.paisa'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+
+        resValue 'string', 'appName', 'Paisa'
+        resValue 'string', 'launcherName', 'Paisa'
+        resValue 'string', 'launchUrl', 'https://mukeshpalani.github.io/Paisa/'
+        resValue 'string', 'hostName', 'mukeshpalani.github.io'
+
+        resValue 'color', 'colorPrimary', '#F97316'
+        resValue 'color', 'colorPrimaryDark', '#F97316'
+        resValue 'color', 'navigationColor', '#F6F6F4'
+        resValue 'color', 'navigationColorDark', '#141416'
+        resValue 'color', 'backgroundColor', '#F97316'
+
+        resValue 'string', 'providerAuthority', 'com.mukeshpalani.paisa.fileprovider'
+        resValue 'string', 'fallbackType', 'customtabs'
+        resValue 'string', 'orientation', 'portrait'
+        resValue 'integer', 'splashScreenFadeOutDuration', '300'
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists() && keystoreProps['storeFile']) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

@@ -2,14 +2,44 @@
   "name": "Paisa — your money, clearly",
   "short_name": "Paisa",
   "description": "A simple, private money tracker for India — expenses, income, accounts, bills and monthly insights in rupees.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
-  "background_color": "#f6f6f4",
+  "background_color": "#F97316",
   "theme_color": "#f97316",
   "lang": "en-IN",
+  "dir": "ltr",
   "categories": ["finance", "productivity"],
+  "shortcuts": [
+    {
+      "name": "Add expense",
+      "short_name": "Add",
+      "description": "Record a new expense, income or transfer",
+      "url": "./?action=add",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Scheduled bills",
+      "short_name": "Bills",
+      "description": "See upcoming and completed bills",
+      "url": "./?tab=bills",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Spending stats",
+      "short_name": "Stats",
+      "description": "See category breakdown and compare months",
+      "url": "./?tab=stats",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "screenshots/pwa-home.jpg", "sizes": "1080x1920", "type": "image/jpeg", "form_factor": "narrow", "label": "Home — cash flow and recent transactions" },
+    { "src": "screenshots/pwa-stats.jpg", "sizes": "1080x1920", "type": "image/jpeg", "form_factor": "narrow", "label": "Stats — category breakdown for the month" }
+  ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

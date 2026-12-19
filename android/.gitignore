@@ -1,0 +1,11 @@
+# Android build output
+.gradle/
+build/
+app/build/
+local.properties
+
+# Signing material stays on your machine - never commit these
+keystore/
+keystore.properties
+*.jks
+*.keystore

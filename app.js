@@ -2139,6 +2139,7 @@ function openSettings() {
       </span>
     </div>
   ` : '';
+  const installRow = isStandalone() ? '' : settingsRow('install', '📲', 'Install app', 'Add Paisa to your home screen');
   const signOutRow = cloudUser ? settingsRow('signout', '🚪', 'Sign out', 'Stop using this browser; entries stay in your Google account') : null;
   const html = `<div class="set-list">
     ${who}
@@ -2148,6 +2149,7 @@ function openSettings() {
     ${settingsRow('modes', '💳', 'Payment modes', `${modeCount} ways to pay`)}
     ${settingsRow('bills', '📅', 'Scheduled bills', billCount ? `${billCount} coming up` : 'None upcoming')}
     ${settingsRow('data', '💾', 'Backup & data', 'Export, restore or start over')}
+    ${installRow}
     ${signOutRow || ''}
   </div>
   <p class="sheet-note">Your entries are saved to your account and stay in sync. Use a backup for an offline copy.</p>`;
@@ -2162,6 +2164,7 @@ function openSettings() {
       if (key === 'modes') openManageModes();
       if (key === 'bills') { ui.billMonth = null; closeSheet(); switchTab('bills'); }
       if (key === 'data') openDataSheet();
+      if (key === 'install') openInstallSheet();
     });
   });
   const signOutBtn = sheetBody.querySelector('[data-set="signout"]');
@@ -3040,6 +3043,12 @@ document.getElementById('txTime').value = `${pad(now.getHours())}:${pad(now.getM
 
 renderAll();
 switchTab('home');
+const launchParams = new URLSearchParams(location.search);
+if (launchParams.get('action') === 'add') {
+  switchTab('add');
+} else if (['bills', 'stats', 'accounts'].includes(launchParams.get('tab'))) {
+  switchTab(launchParams.get('tab'));
+}
 
 /* first-run setup */
 document.getElementById('wFresh').addEventListener('click', () => {
@@ -3055,9 +3064,92 @@ if (state.onboarded) checkReminder();
 /* sign-in gate decides what to show next */
 
 /* ============================ offline / installable ============================ */
+let deferredInstallPrompt = null;
+
+function isStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function syncInstallUI() {
+  const btn = document.getElementById('installBtn');
+  if (!btn) return;
+  btn.hidden = isStandalone() || !deferredInstallPrompt;
+}
+
+function openInstallSheet() {
+  const ready = !!deferredInstallPrompt;
+  const html = `
+    ${ready ? '<button class="primary-btn" id="installNowBtn">Install Paisa</button>' : ''}
+    <div class="install-guide">
+      <p class="install-guide-title">Android (Chrome)</p>
+      <ol class="install-steps">
+        <li>Tap the <strong>⋮</strong> menu in Chrome.</li>
+        <li>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+        <li>Confirm <strong>Install</strong>. Paisa opens full screen from your home screen.</li>
+      </ol>
+      <p class="install-guide-title">Prefer a standalone APK?</p>
+      <p class="sheet-note install-apk-note">Download the Paisa Android app and open the file to sideload it. You may need to allow installs from your browser.</p>
+      <a class="ghost-btn install-apk-link" href="./download/paisa.apk" download>⬇️ Download Android APK</a>
+    </div>
+    <p class="sheet-note">Installing does not copy your data anywhere new — entries still stay in your Google account.</p>`;
+  openSheet('Install app', html);
+  const nowBtn = document.getElementById('installNowBtn');
+  if (nowBtn) nowBtn.addEventListener('click', () => triggerInstall(true));
+}
+
+async function triggerInstall(fromSheet) {
+  const p = deferredInstallPrompt;
+  if (!p) { openInstallSheet(); return; }
+  deferredInstallPrompt = null;
+  syncInstallUI();
+  try {
+    p.prompt();
+    const choice = await p.userChoice;
+    if (choice && choice.outcome === 'accepted') {
+      if (fromSheet) closeSheet();
+      toast('Installing Paisa…', '📲');
+    } else {
+      toast('Install dismissed — you can install later in Settings', '📲');
+    }
+  } catch (e) {
+    openInstallSheet();
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  syncInstallUI();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  syncInstallUI();
+  closeSheet();
+  toast('Paisa installed. Open it from your home screen.', '🎉');
+});
+const installBtnEl = document.getElementById('installBtn');
+if (installBtnEl) installBtnEl.addEventListener('click', () => triggerInstall(false));
+syncInstallUI();
+
+function offerRefresh() {
+  toast('A new version of Paisa is ready', '✨', { label: 'Refresh', fn: () => location.reload() });
+}
+
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => { /* offline support optional */ });
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      if (reg.waiting && navigator.serviceWorker.controller) offerRefresh();
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) offerRefresh();
+        });
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) reg.update().catch(() => {});
+      });
+    }).catch(() => { /* offline support optional */ });
   });
 }
 

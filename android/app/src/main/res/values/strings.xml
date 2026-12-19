@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Tells Chrome which site this app belongs to. The matching fingerprint
+        and package name live at https://mukeshpalani.github.io/.well-known/assetlinks.json
+    -->
+    <string name="assetStatements">
+        [{
+            \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+            \"target\": {
+                \"namespace\": \"web\",
+                \"site\": \"https://mukeshpalani.github.io\"
+            }
+        }]
+    </string>
+</resources>

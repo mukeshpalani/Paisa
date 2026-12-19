@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.mukeshpalani.paisa",
+    "sha256_cert_fingerprints": [
+      "5D:60:82:32:CA:6E:06:98:C7:A1:DE:FD:63:3D:95:D5:D6:8E:C2:DD:79:95:1F:20:C2:FC:FD:63:8D:AB:90:26"
+    ]
+  }
+}]
