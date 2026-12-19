@@ -112,6 +112,33 @@ const daysInMonth = (key) => {
 };
 const todayKey = () => dstr(new Date());
 
+/* Tags are lowercase, short, and safe to show with a # prefix. */
+function normalizeTag(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/\s+/g, '-')
+    .replace(/[^\p{L}\p{N}_-]/gu, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 16);
+}
+
+function usedTags(limit) {
+  const counts = new Map();
+  for (const t of state.transactions) {
+    for (const tag of t.tags || []) {
+      if (!tag || tag === 'bill') continue;
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit || 8)
+    .map(([tag]) => tag);
+}
+
 const money = (n) => '₹' + Math.abs(Math.round(n || 0)).toLocaleString('en-IN');
 const money2 = (n) => {
   const v = Math.abs(n || 0);
@@ -399,7 +426,7 @@ function normalizeState(p) {
         time: /^\d{2}:\d{2}$/.test(t.time) ? t.time : '12:00',
         note: asText(t.note, 80),
         tags: Array.isArray(t.tags)
-          ? t.tags.filter((x) => typeof x === 'string').map((x) => asText(x, 16)).slice(0, 10)
+          ? [...new Set(t.tags.map(normalizeTag).filter(Boolean))].slice(0, 10)
           : [],
       };
 
@@ -978,9 +1005,10 @@ function acctEmoji(kind) {
   return kind === 'bank' ? '🏦' : kind === 'card' ? '💳' : kind === 'wallet' ? '📱' : '💵';
 }
 
-function txRowHTML(t) {
+function txRowHTML(t, opts = {}) {
   const isIncome = t.type === 'income';
   const isTransfer = t.type === 'transfer';
+  const tags = Array.isArray(t.tags) ? t.tags.filter(Boolean) : [];
   let emoji, title, subHTML, amountHTML;
 
   if (isTransfer) {
@@ -1000,6 +1028,9 @@ function txRowHTML(t) {
   }
 
   const tileBg = isTransfer ? '#F1F1F4' : getCat(t.category, t.type).soft;
+  const tagHTML = !opts.hideTags && tags.length
+    ? `<span class="tx-tags">${tags.slice(0, 3).map((tag) => `<span class="tx-tag" data-tag="${esc(tag)}" title="Show all #${esc(tag)} entries">#${esc(tag)}</span>`).join('')}${tags.length > 3 ? `<span class="tx-tag more" title="${esc(tags.slice(3).map((tag) => '#' + tag).join(', '))}">+${tags.length - 3}</span>` : ''}</span>`
+    : '';
 
   return `
     <li class="tx">
@@ -1008,6 +1039,7 @@ function txRowHTML(t) {
         <span class="tx-mid">
           <span class="tx-note">${esc(title)}</span>
           <span class="tx-sub">${subHTML}</span>
+          ${tagHTML}
         </span>
         <span class="tx-right">
           ${amountHTML}
@@ -1045,6 +1077,26 @@ function renderTxList() {
   list.innerHTML = rows.length
     ? rows.map(txRowHTML).join('')
     : `<li class="tx-empty">${q ? `No matching transactions in ${monthLabel(key)}.` : `No entries in ${monthLabel(key)}.`}</li>`;
+}
+
+function openTagSheet(tag) {
+  const rows = state.transactions.filter((t) => (t.tags || []).includes(tag));
+  const spent = rows.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  const received = rows.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  const sorted = rows.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const html = `<div class="tag-summary">
+      <div class="tag-sum-top">
+        <span class="tag on">#${esc(tag)}</span>
+        <span class="tag-sum-count">${rows.length} ${rows.length === 1 ? 'entry' : 'entries'} · all months</span>
+      </div>
+      <p class="tag-sum-amounts"><strong>${money(spent)}</strong> spent${received ? ` · <strong>${money(received)}</strong> received` : ''}</p>
+    </div>
+    <div class="sec-head"><h2>Transactions</h2></div>
+    <ul class="tx-list">${sorted.length ? sorted.map((t) => txRowHTML(t, { hideTags: true })).join('') : '<li class="tx-empty">No entries with this tag.</li>'}</ul>`;
+  openSheet(`Tag #${tag}`, html);
+  sheetBody.querySelectorAll('[data-tx]').forEach((el) => {
+    el.addEventListener('click', () => openEditTx(el.dataset.tx));
+  });
 }
 
 function renderMiniBills(key) {
@@ -1424,34 +1476,47 @@ function renderAdd() {
   document.getElementById('toVal').textContent = toA.name || 'Select account';
 
   const noteInput = document.getElementById('note');
-  const tagsBlock = document.getElementById('tagsBlock');
   const tagsHint = document.getElementById('tagsHint');
   const hints = categoryHints(ui.type, ui.category);
   noteInput.placeholder = isTransfer ? 'e.g. Moving to savings' : hints.note;
-  tagsBlock.hidden = isTransfer;
-  if (!isTransfer && tagsHint) {
-    tagsHint.textContent = `Suggested for ${getCat(ui.category, ui.type).label}`;
+  if (tagsHint) {
+    tagsHint.textContent = isTransfer ? 'Optional labels for this transfer' : `Suggested for ${getCat(ui.category, ui.type).label}`;
   }
-
   renderTags();
 }
 
 function renderTags() {
   const wrap = document.getElementById('tagWrap');
   const quick = categoryHints(ui.type, ui.category).tags;
-  const all = Array.from(new Set([...quick, ...ui.tags]));
+  const recent = usedTags(8).filter((tag) => !quick.includes(tag));
+  const all = Array.from(new Set([...quick, ...recent, ...ui.tags]));
   wrap.innerHTML = all.map((tag) => {
     const on = ui.tags.includes(tag);
-    return `<button class="tag ${on ? 'on' : ''}" data-tag="${esc(tag)}">${on ? '✓ ' : ''}${esc(tag)}${on ? ' <span style="opacity:.6">×</span>' : ''}</button>`;
+    return `<button type="button" class="tag ${on ? 'on' : ''}" data-tag="${esc(tag)}">${on ? '✓ ' : ''}${esc(tag)}${on ? ' <span style="opacity:.6">×</span>' : ''}</button>`;
   }).join('');
   wrap.querySelectorAll('.tag').forEach((el) => {
     el.addEventListener('click', () => {
       const tag = el.dataset.tag;
       if (ui.tags.includes(tag)) ui.tags = ui.tags.filter((t) => t !== tag);
       else if (ui.tags.length < 10) ui.tags.push(tag);
+      else toast('Up to 10 tags per entry', '⚠️');
       renderTags();
     });
   });
+}
+
+function commitAddTag() {
+  const input = document.getElementById('tagInput');
+  if (!input) return;
+  const tag = normalizeTag(input.value);
+  input.value = '';
+  if (!tag || ui.tags.includes(tag)) return;
+  if (ui.tags.length >= 10) {
+    toast('Up to 10 tags per entry', '⚠️');
+    return;
+  }
+  ui.tags.push(tag);
+  renderTags();
 }
 
 /* ============================ render: bills ============================ */
@@ -1953,10 +2018,61 @@ function openEditTx(id) {
       <label>Payment mode<select id="editMode">${modeOptions(t.mode)}</select></label>
     `}
     <label>Note<input id="editNote" maxlength="80" autocomplete="off" value="${esc(t.note || '')}" /></label>
+    <div class="tags-block edit-tags">
+      <span class="field-label tags-label">Tags <span class="field-optional">optional</span></span>
+      <div class="tag-wrap" id="editTagWrap"></div>
+      <div class="tag-add-row">
+        <input id="editTagInput" placeholder="Add a tag (e.g. goa-trip)" maxlength="16" autocomplete="off" />
+        <button type="button" class="tag-add-btn" id="editTagAdd">+ Add</button>
+      </div>
+    </div>
     <button class="primary-btn" type="submit">Save changes</button>
   </form>
   <button class="danger-link" id="txDelete">Delete entry</button>`;
   openSheet('Edit transaction', html);
+
+  let editTags = Array.isArray(t.tags) ? t.tags.slice(0, 10) : [];
+  let editCatKey = transfer ? '' : t.category;
+  const editWrap = document.getElementById('editTagWrap');
+  const editTagInput = document.getElementById('editTagInput');
+  const renderEditTags = () => {
+    const quick = transfer ? [] : categoryHints(t.type, editCatKey).tags;
+    const recent = usedTags(6).filter((tag) => !quick.includes(tag));
+    const all = Array.from(new Set([...quick, ...recent, ...editTags]));
+    editWrap.innerHTML = all.map((tag) => {
+      const on = editTags.includes(tag);
+      return `<button type="button" class="tag ${on ? 'on' : ''}" data-edittag="${esc(tag)}">${on ? '✓ ' : ''}${esc(tag)}${on ? ' <span style="opacity:.6">×</span>' : ''}</button>`;
+    }).join('');
+    editWrap.querySelectorAll('[data-edittag]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const tag = el.dataset.edittag;
+        if (editTags.includes(tag)) editTags = editTags.filter((x) => x !== tag);
+        else if (editTags.length < 10) editTags.push(tag);
+        else toast('Up to 10 tags per entry', '⚠️');
+        renderEditTags();
+      });
+    });
+  };
+  const commitEditTag = () => {
+    const tag = normalizeTag(editTagInput.value);
+    editTagInput.value = '';
+    if (!tag || editTags.includes(tag)) return;
+    if (editTags.length >= 10) {
+      toast('Up to 10 tags per entry', '⚠️');
+      return;
+    }
+    editTags.push(tag);
+    renderEditTags();
+  };
+  editTagInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ',') return;
+    e.preventDefault();
+    commitEditTag();
+  });
+  document.getElementById('editTagAdd').addEventListener('click', commitEditTag);
+  const editCatSel = document.getElementById('editCat');
+  if (editCatSel) editCatSel.addEventListener('change', () => { editCatKey = editCatSel.value; renderEditTags(); });
+  renderEditTags();
 
   document.getElementById('txForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1969,6 +2085,9 @@ function openEditTx(id) {
     t.date = document.getElementById('editDate').value || todayKey();
     t.time = document.getElementById('editTime').value || '12:00';
     t.note = asText(document.getElementById('editNote').value.trim(), 80);
+    const pendingTag = normalizeTag(editTagInput.value);
+    if (pendingTag && !editTags.includes(pendingTag) && editTags.length < 10) editTags.push(pendingTag);
+    t.tags = editTags.slice(0, 10);
     if (transfer) {
       const from = document.getElementById('editFrom').value;
       const to = document.getElementById('editTo').value;
@@ -2105,19 +2224,39 @@ function openManageAccounts() {
   document.getElementById('manageAddAcct').addEventListener('click', () => openAccountForm(null));
 }
 
+function moveCategory(type, key, delta) {
+  const entries = Object.entries(state.cats[type]);
+  const i = entries.findIndex(([k]) => k === key);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= entries.length) return false;
+  [entries[i], entries[j]] = [entries[j], entries[i]];
+  state.cats[type] = Object.fromEntries(entries);
+  applyCatalogs();
+  saveState();
+  renderAll();
+  return true;
+}
+
 function openManageCats(type) {
   const defs = type === 'income' ? ICATS : CATS;
-  const rows = Object.entries(defs).map(([key, d]) => {
+  const entries = Object.entries(defs);
+  const rows = entries.map(([key, d], i) => {
     const usage = categoryUsage(type, key);
     const system = key === 'other' || key === 'salary';
-    return `<button class="manage-row" data-editcat="${esc(key)}">
-      <span class="tile" style="background:${d.soft}">${esc(d.emoji)}</span>
-      <span class="manage-body">
-        <span class="manage-name">${esc(d.label)}</span>
-        <span class="manage-sub">${usage ? `${usage} ${usage === 1 ? 'entry' : 'entries'}` : system ? 'Fallback category' : 'Not used yet'}</span>
+    return `<div class="manage-row cat-row-manage">
+      <button class="cat-open" data-editcat="${esc(key)}">
+        <span class="tile" style="background:${d.soft}">${esc(d.emoji)}</span>
+        <span class="manage-body">
+          <span class="manage-name">${esc(d.label)}</span>
+          <span class="manage-sub">${usage ? `${usage} ${usage === 1 ? 'entry' : 'entries'}` : system ? 'Fallback category' : 'Not used yet'}</span>
+        </span>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
+      <span class="cat-move">
+        <button type="button" data-movecat="up" data-catkey="${esc(key)}" aria-label="Move ${esc(d.label)} up" title="Move up"${i === 0 ? ' disabled' : ''}>↑</button>
+        <button type="button" data-movecat="down" data-catkey="${esc(key)}" aria-label="Move ${esc(d.label)} down" title="Move down"${i === entries.length - 1 ? ' disabled' : ''}>↓</button>
       </span>
-      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
-    </button>`;
+    </div>`;
   }).join('');
 
   const html = `<div class="seg">
@@ -2126,7 +2265,7 @@ function openManageCats(type) {
     </div>
     <div class="manage-list">${rows}</div>
     <button class="primary-btn" id="manageAddCat">+ Add category</button>
-    <p class="sheet-note">Tap any category to rename it, change its emoji or delete it. Categories used by entries are protected.</p>`;
+    <p class="sheet-note">Tap any category to rename it, change its emoji or delete it. Categories used by entries are protected. Use ↑ ↓ to rearrange the order categories appear in.</p>`;
   openSheet(type === 'income' ? 'Income categories' : 'Spending categories', html);
 
   sheetBody.querySelectorAll('[data-cattype]').forEach((btn) => {
@@ -2134,6 +2273,15 @@ function openManageCats(type) {
   });
   sheetBody.querySelectorAll('[data-editcat]').forEach((btn) => {
     btn.addEventListener('click', () => openCatForm(type, btn.dataset.editcat));
+  });
+  sheetBody.querySelectorAll('[data-movecat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const moved = moveCategory(type, btn.dataset.catkey, btn.dataset.movecat === 'up' ? -1 : 1);
+      if (!moved) return;
+      const scroll = sheetBody.scrollTop;
+      openManageCats(type);
+      sheetBody.scrollTop = scroll;
+    });
   });
   document.getElementById('manageAddCat').addEventListener('click', () => openCatForm(type, null));
 }
@@ -2456,6 +2604,12 @@ document.getElementById('seeAll').addEventListener('click', () => {
 });
 
 document.getElementById('txList').addEventListener('click', (e) => {
+  const tagEl = e.target.closest('[data-tag]');
+  if (tagEl) {
+    e.preventDefault();
+    openTagSheet(tagEl.dataset.tag);
+    return;
+  }
   const row = e.target.closest('[data-tx]');
   if (row) openEditTx(row.dataset.tx);
 });
@@ -2543,13 +2697,11 @@ document.getElementById('pickFrom').addEventListener('click', () => openAccountP
 document.getElementById('pickTo').addEventListener('click', () => openAccountPicker('to'));
 
 document.getElementById('tagInput').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return;
+  if (e.key !== 'Enter' && e.key !== ',') return;
   e.preventDefault();
-  const v = e.target.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
-  if (v && !ui.tags.includes(v)) ui.tags.push(v);
-  e.target.value = '';
-  renderTags();
+  commitAddTag();
 });
+document.getElementById('tagAdd').addEventListener('click', commitAddTag);
 
 document.getElementById('saveBtn').addEventListener('click', () => {
   const amount = Math.round((parseFloat(document.getElementById('amount').value) || 0) * 100) / 100;
@@ -2560,6 +2712,8 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   const date = document.getElementById('txDate').value || todayKey();
   const time = document.getElementById('txTime').value || '12:00';
   const note = document.getElementById('note').value.trim();
+  const pendingTag = normalizeTag(document.getElementById('tagInput').value);
+  if (pendingTag && !ui.tags.includes(pendingTag) && ui.tags.length < 10) ui.tags.push(pendingTag);
   const tags = ui.tags.slice();
 
   if (ui.type === 'transfer') {
@@ -2586,6 +2740,7 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   saveState();
   document.getElementById('amount').value = '';
   document.getElementById('note').value = '';
+  document.getElementById('tagInput').value = '';
   ui.tags = [];
   ui.homeMonth = null;
   renderAll();

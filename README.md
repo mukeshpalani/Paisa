@@ -113,10 +113,11 @@ Without sign-in (or when Firestore is unreachable) the app still works from the 
 
 ## Edit and delete anything
 
-- **Transactions** — tap an entry on Home to edit it. The editor has a delete button (tap twice to confirm). On the Add screen, details and quick tags follow the category you pick; you can also add your own tags.
+- **Transactions** — tap an entry on Home to edit it. The editor has a delete button (tap twice to confirm) and lets you add or remove tags. On the Add screen, quick tags follow the category you pick, and past tags are suggested for reuse.
+- **Tags** — tags are optional labels for grouping spending across categories and months (e.g. `goa-trip`, `work`, `gift`). Saved tags show as chips under each transaction. Tap a tag chip to see every entry with that tag across all months, plus how much was spent/received in total. Type a tag and press Enter, tap **+ Add**, or just save the entry — a pending tag is saved too.
 - **Accounts** — Accounts tab → tap an account (or Settings → Accounts) to rename it, change its opening balance / credit limit, or delete it.
 - **Bills** — Bills tab → tap a bill to edit or delete it. Bills repeat every month; change the amount once and it applies to upcoming months (months already paid keep the amount you paid). Deleting a bill stops it from repeating. The check button marks a month paid and creates an expense.
-- **Categories** — Add screen → category picker → **+ Add new expense/income category**, or Settings → Categories. Rename, change the emoji, add your own, or delete unused ones.
+- **Categories** — Add screen → category picker → **+ Add new expense/income category**, or Settings → Categories. Rename, change the emoji, add your own, delete unused ones, or use ↑ ↓ in Settings → Categories to rearrange the order categories appear in.
 - **Payment modes** — Settings → Payment modes. Add UPI apps, link them to accounts, rename or delete them.
 - **Profile and budget** — Settings → Profile & budget.
 - **Start over** — Settings → Profile & budget or Backup & data.
